@@ -78,8 +78,20 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           file="dsh-openkodo-$version.tgz"
           # Only a successful version list can establish that a version is absent.
-          versions="$(npm view dsh-openkodo versions --json --prefer-online)"
-          jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<< "$versions"
+          # The first publish has no package document yet, so npm view exits 404.
+          # Treat only that documented "not found" response as an empty version list;
+          # authentication, network and registry failures must still stop the job.
+          view_log="$(mktemp)"
+          if versions="$(npm view dsh-openkodo versions --json --prefer-online 2>"$view_log")"; then
+            jq -e 'type == "array" and all(.[]; type == "string")' <<< "$versions"
+          elif grep -q 'E404' "$view_log" && grep -q 'Not Found' "$view_log"; then
+            echo "dsh-openkodo is not published yet; bootstrapping version $version."
+            versions='[]'
+          else
+            cat "$view_log" >&2
+            exit 1
+          fi
+          rm -f "$view_log"
           if jq -e --arg v "$version" 'index($v) != null' <<< "$versions"; then
             integrity="$(npm view "dsh-openkodo@$version" dist.integrity --prefer-online)"
             [[ "$integrity" == "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" ]] || {
