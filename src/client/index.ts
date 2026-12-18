@@ -1,0 +1,209 @@
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { mountPluginStyles } from './plugin-styles.ts'
+import { ComposerUsage } from './usage/ComposerUsage.tsx'
+import { forgetQuotaPeriod } from './usage/SidebarQuotaCard.tsx'
+import { createConversationUsage } from './usage/ConversationUsage.tsx'
+import { hostSchemeOf } from './theme/host-scheme.ts'
+import { createGoRemotes, createUsageWatcher } from './remotes.ts'
+import { PROFILE_ENTRY_ID, goRemote } from '../shared/contracts.ts'
+import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { OpenKodoSection, type OpenKodoSectionInjected } from './settings/Section.tsx'
+import { GoRowIcon } from './GoMark.tsx'
+import { GoPage } from './pages/Page.tsx'
+import { setPageTab } from './pages/nav.ts'
+import type { PageInjected, PageTab } from './pages/types.ts'
+import { PAGE_PANEL_ID, PAGE_SIDEBAR_ORDER, SETTINGS_SECTION_ID, SHELL_OVERLAY_SLOT } from './host-slots.ts'
+import { isDshGoIslandContext, watchDshGoIsland } from './dsh-go-context.ts'
+import { installSettingsNavIcon } from './settings/NavIcon.tsx'
+import { openOpenKodoSettings } from './settings/navigation.ts'
+import { installSettingsModelsEntry } from './settings/ModelsEntry.tsx'
+import { createSidebarQuotaPlacement } from './usage/sidebar-quota-placement.ts'
+import {
+  OpenKodoSectionController,
+  type OpenKodoSettings,
+} from './settings/controller.ts'
+import { en, zh, type OpenKodoKey } from './i18n/index.ts'
+import type { UsagePillProps } from './usage/UsagePill.tsx'
+import { SidebarQuota, SidebarQuotaOverlay, type SidebarQuotaProps } from './usage/SidebarQuota.tsx'
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    'settings.openkodo': keyof typeof en
+  }
+}
+
+const NS = 'settings.openkodo'
+
+export type { OpenKodoSectionProps } from './settings/Section.tsx'
+
+export type { OpenKodoSectionState, OpenKodoSettings } from './settings/controller.ts'
+
+export { OPENKODO_NS } from './settings/controller.ts'
+
+export type { OpenKodoKey } from './i18n/index.ts'
+
+export { PAGE_PANEL_ID, PAGE_SIDEBAR_ORDER } from './host-slots.ts'
+
+export type { PageTab } from './pages/types.ts'
+
+export { setPageTab } from './pages/nav.ts'
+
+export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'theme']
+
+export function apply(ctx: Context): void {
+  ctx.effect(() => mountPluginStyles(), 'llm-openkodo: plugin styles')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'llm-openkodo: copy dictionaries')
+  const mounted = ctx.remote.$mount(goRemote)
+  ctx.effect(async () => await mounted)
+  ctx.inject(['configForms', 'remote.openKodoModels', 'remote.openKodoAccounts', 'remote.openKodoUsage'], child => {
+    if (!isDshGoIslandContext()) mountWeb(child, child.configForms.get<OpenKodoSettings>(PROFILE_ENTRY_ID), mounted)
+  })
+}
+
+function mountWeb(ctx: Context, settings: ConfigForm<OpenKodoSettings>, mounted: Promise<unknown>): void {
+  const remote = createGoRemotes(ctx, mounted, () => settings.getSnapshot().value)
+  const { readers, probeConnection } = remote
+  const controller = new OpenKodoSectionController(settings, remote)
+  ctx.effect(() => () => controller.dispose())
+
+  ctx.effect(() => ctx.remote.$on('credentials/reference-updated', ref => {
+    forgetQuotaPeriod(ref)
+    controller.accounts.refreshCredential(ref)
+  }))
+
+  let layout: Context['layout'] | undefined
+  ctx.inject(['layout'], child => {
+    layout = child.layout
+    child.effect(() => () => { layout = undefined })
+  })
+  const openPage = (tab: PageTab = 'overview', accountRef?: string): boolean => {
+    if (!layout || !page.registered()) return false
+    try { layout.selectPanel(PAGE_PANEL_ID) } catch { return false }
+    setPageTab(tab, accountRef)
+    return true
+  }
+  const t = ctx.locale.bind(NS) as OpenKodoSectionInjected['t']
+  const getLocale = () => ctx.locale.getLocale().active
+  const hostScheme = hostSchemeOf(ctx)
+  const face = () => ({ ...controller.inject(), hostScheme, t, getLocale, probeConnection })
+  const page = registerSidebarPage(ctx, () => ({ ...face(), readers, openPage }), () => layout, settings)
+  const placement = createSidebarQuotaPlacement()
+  const { activeConversation, ConversationUsage } = createConversationUsage(remote.sessions, settings)
+  const usageProps: Omit<UsagePillProps, 'directory'> = {
+    ...readers, settings, getLocale, hostScheme,
+    openUsagePage: accountRef => openPage('usage', accountRef),
+    t: (key, params) => t(key as OpenKodoKey, params),
+  }
+  const sidebarProps: Omit<SidebarQuotaProps, 'wide' | 'surface'> = {
+    ...usageProps, activeConversation, placement,
+    readPool: async () => {
+      const result = await remote.readPool()
+      if (!result.ok) throw result.error
+      return result.value
+    },
+    describeCredentials: async refs => {
+      const result = await remote.describeCredentials([...refs])
+      if (!result.ok) throw result.error
+      return result.value
+    },
+    openSettings: () => openOpenKodoSettings({ label: t('nav') }),
+  }
+
+  // slots.inject owns normal teardown, including a declaration that disappears and returns.
+  // A late native island withdraws every Web contribution together.
+  const slots = new Set([
+    page.dispose,
+    installSettingsNavIcon(ctx),
+    installSettingsModelsEntry(ctx, () => ({
+      open: t('modelsEntryOpen'), hint: t('modelsEntryHint'), unavailable: t('modelsEntryUnavailable'),
+    }), () => t('nav'), hostScheme),
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: SETTINGS_SECTION_ID, order: 20, label: () => t('nav'),
+      inject: () => ({ ...face(), ...(page.registered() ? { openPage } : {}) }),
+    }, OpenKodoSection)),
+    ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      name: 'sidebar.footer.action', id: 'openkodo-sidebar-quota', order: 1000,
+      inject: () => ({ ...sidebarProps, surface: 'docked' as const }),
+    }, SidebarQuota)),
+    ctx.slots.inject(SHELL_OVERLAY_SLOT, () => {
+      const dispose = ctx.slots.register({
+        name: SHELL_OVERLAY_SLOT, id: 'openkodo-sidebar-quota-overlay', order: 1000,
+        inject: () => sidebarProps,
+      }, SidebarQuotaOverlay)
+      placement.setOverlayReady(true)
+      return () => { placement.setOverlayReady(false); dispose() }
+    }),
+  ])
+  ctx.inject(['remote.openKodoSessionUsage'], child => {
+    if (isDshGoIslandContext()) return
+    const watchSessionUsage = createUsageWatcher(child, mounted)
+    const readSessionUsage = async (sessionId: string) => {
+      const result = await child.remote.openKodoSessionUsage.read(sessionId)
+      if (!result.ok) throw result.error
+      return result.value
+    }
+    const dispose = child.slots.inject('conversation.composer.dock', () => child.slots.register({
+      name: 'conversation.composer.dock', id: 'openkodo-composer-usage', order: 1000,
+      inject: sessionId => ({ ...sidebarProps, sessionId: String(sessionId), readSessionUsage, watchSessionUsage }),
+    }, ComposerUsage))
+    slots.add(dispose)
+    child.effect(() => () => { slots.delete(dispose) })
+  })
+  ctx.inject(['modelDirectories'], child => {
+    if (isDshGoIslandContext()) return
+    const dispose = child.slots.inject('conversation.input.right', () => child.slots.register({
+      name: 'conversation.input.right', id: 'openkodo-usage', order: 1000,
+      inject: sessionId => ({
+        ...usageProps, sessionId: String(sessionId), directory: child.modelDirectories.directoryFor(sessionId as SessionId).store,
+      }),
+    }, ConversationUsage))
+    slots.add(dispose)
+    child.effect(() => () => { slots.delete(dispose) })
+  })
+  ctx.effect(() => watchDshGoIsland(() => {
+    for (const dispose of slots) dispose()
+    slots.clear()
+  }))
+}
+
+function registerSidebarPage(
+  ctx: Context,
+  inject: () => PageInjected,
+  getLayout: () => Context['layout'] | undefined,
+  settings: ConfigForm<OpenKodoSettings>,
+) {
+  const t = ctx.locale.bind(NS)
+  let leave: (() => void) | undefined
+  const dispose = ctx.slots.inject('sidebar.panellist', () => {
+    const sync = () => {
+      if (settings.getSnapshot().value?.sidebarEntry !== true) {
+        leave?.()
+        return
+      }
+      if (leave) return
+      const main = ctx.slots.register({ name: 'main', key: PAGE_PANEL_ID, locale: NS, inject }, GoPage)
+      const row = ctx.slots.register({
+        name: 'sidebar.panellist', id: PAGE_PANEL_ID, order: PAGE_SIDEBAR_ORDER,
+        label: () => t('navLabel'), locale: NS,
+      }, GoRowIcon)
+      leave = () => {
+        leave = undefined
+        try {
+          const layout = getLayout()
+          if (layout?.panelInfo.getSnapshot().activePanelId === PAGE_PANEL_ID) layout.selectPanel(null)
+        } catch {}
+        row()
+        main()
+      }
+    }
+    sync()
+    const stop = settings.subscribe(sync)
+    return () => { stop(); leave?.() }
+  })
+  return { registered: () => leave !== undefined, dispose }
+}

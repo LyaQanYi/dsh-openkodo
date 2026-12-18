@@ -1,0 +1,11 @@
+# Headless profile example. Export OPENKODO_API_KEY or store it as a DSH credential.
+- id: openkodo
+  config:
+    accounts:
+      - id: primary
+        name: Primary
+        apiKeyEnv: OPENKODO_API_KEY
+- id: agent-default-model
+  config:
+    provider: dsh-openkodo
+    model: deepseek-v4.1-flash-1017

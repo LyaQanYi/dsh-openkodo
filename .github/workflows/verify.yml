@@ -1,0 +1,122 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22.19.0', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --strict-peer-deps
+      # npm ci runs prepare, which builds lib/ once for this platform.
+      - run: npm run verify:built
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        run: npm run check:dist
+
+  install-pnpm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm run check:install:pnpm -- "./dsh-openkodo-$(node -p "require('./package.json').version").tgz"
+
+  installed-dsh:
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: ['0.3.0-rc.1', '0.3.0-rc.2']
+    env:
+      DSH_VERSION: ${{ matrix.dsh }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install the packed plugin with DSH ${{ matrix.dsh }} into a temporary consumer
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          echo "CONSUMER=$consumer" >> "$GITHUB_ENV"
+          tarball="$PWD/dsh-openkodo-$(node -p "require('./package.json').version").tgz"
+          cd "$consumer"
+          npm init -y > /dev/null
+          npm install --save-exact --no-audit --no-fund --ignore-scripts --strict-peer-deps \
+            "$tarball" \
+            @deepseek-ai/cordis@~4.2.0 \
+            @deepseek-ai/cordis-plugin-loader@~1.2.0 \
+            @deepseek-ai/dsh@"$DSH_VERSION" \
+            @deepseek-ai/dsh-llm@"$DSH_VERSION" \
+            @deepseek-ai/dsh-typert-protocol@"$DSH_VERSION" \
+            @deepseek-ai/dsh-typert-registry@"$DSH_VERSION" \
+            @deepseek-ai/dsh-api-gateway@"$DSH_VERSION" \
+            @deepseek-ai/dsh-api-remotes@"$DSH_VERSION" \
+            @deepseek-ai/dsh-api-settings-controller@"$DSH_VERSION" \
+            @deepseek-ai/dsh-attachment@"$DSH_VERSION" \
+            @deepseek-ai/dsh-brand@"$DSH_VERSION" \
+            @deepseek-ai/dsh-credentials@"$DSH_VERSION" \
+            @deepseek-ai/dsh-fs@"$DSH_VERSION" \
+            @deepseek-ai/dsh-launch-environment@"$DSH_VERSION" \
+            @deepseek-ai/dsh-settings@"$DSH_VERSION" \
+            @deepseek-ai/dsh-timeout@"$DSH_VERSION" \
+            @deepseek-ai/schemastery@~3.20.0 @types/node@24
+      - name: Run the installed-package smoke against the temporary consumer
+        run: |
+          node --expose-internals scripts/installed-smoke.mjs "$CONSUMER"
+          node scripts/headless-smoke.mjs "$CONSUMER"
+      - name: Check published host and client declarations with DSH UI peers
+        run: |
+          set -euo pipefail
+          typescript="$(node -p "require('./package.json').devDependencies.typescript")"
+          cp tests/public-api.ts "$CONSUMER/public-api.mts"
+          cd "$CONSUMER"
+          npm install --save-exact --no-audit --no-fund --ignore-scripts --strict-peer-deps \
+            @deepseek-ai/dsh-client-config@"$DSH_VERSION" \
+            @deepseek-ai/dsh-client-store@"$DSH_VERSION" \
+            @deepseek-ai/dsh-client-ui-slots@"$DSH_VERSION" \
+            @deepseek-ai/dsh-client-ui-layout@"$DSH_VERSION" \
+            react@19.3.1 @types/react@19 typescript@"$typescript"
+          ./node_modules/.bin/tsc --ignoreConfig --noEmit --strict --module NodeNext --target ES2024 \
+            --types node --verbatimModuleSyntax public-api.mts
+
+  verify-complete:
+    if: always()
+    needs: [core, install-pnpm, installed-dsh]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every matrix and installation check
+        env:
+          CORE: ${{ needs.core.result }}
+          PNPM: ${{ needs.install-pnpm.result }}
+          DSH: ${{ needs.installed-dsh.result }}
+        run: |
+          echo "core=$CORE pnpm=$PNPM installed-dsh=$DSH"
+          [[ "$CORE" == success && "$PNPM" == success && "$DSH" == success ]]

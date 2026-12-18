@@ -1,0 +1,144 @@
+import css from './AboutPage.module.css'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, Tag, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { CLIENT_BUILD_INFO } from '../build-info.ts'
+import { GoRowIcon } from '../GoMark.tsx'
+import { formatDateTime } from '../format.ts'
+import type { PageViewProps } from './types.ts'
+
+const REPO_URL = 'https://github.com/LyaQanYi/dsh-openkodo'
+const RELEASES_URL = `${REPO_URL}/releases`
+
+function redactEndpoint(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return 'default'
+  try {
+    const parsed = new URL(trimmed)
+    return `${parsed.protocol}//${parsed.host}`
+  } catch {
+    return 'invalid'
+  }
+}
+
+function redactProxy(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return 'none'
+  try {
+    return `${new URL(trimmed).protocol}//<redacted>`
+  } catch {
+    return 'configured'
+  }
+}
+
+function buildDiagnosticsMarkdown(
+  state: PageViewProps['state'],
+): string {
+  const entries = state.accounts.entries
+  const configured = entries.filter(entry => entry.configured === true).length
+  const unreadable = entries.filter(entry => entry.failed === true).length
+  const modelStatus = state.models.status === 'ready'
+    ? `ready (${state.models.count}${state.models.stale ? ', stale' : ''})`
+    : state.models.status
+  const lines = [
+    '### dsh-openkodo diagnostics',
+    `- Version: v${CLIENT_BUILD_INFO.version} (${CLIENT_BUILD_INFO.packageName})`,
+    `- Supported DSH versions: ${CLIENT_BUILD_INFO.supportedHosts}`,
+    `- Service enabled: ${state.enabled ? 'yes' : 'no'}`,
+    `- Transport: ${state.transport.text}`,
+    `- Sidebar entry: ${state.sidebarEntry ? 'enabled' : 'disabled'}`,
+    `- Account history: not provided by OpenKodo's documented API`,
+    `- Theme / Pill: ${state.appliedAppearanceTheme} / ${state.usagePillStyle.text} (border=${state.usagePillBorder.text}, display=${state.usageDisplay.text})`,
+    `- Accounts: ${configured}/${entries.length} configured${unreadable > 0 ? `, ${unreadable} unreadable` : ''}, pool enabled=${entries.filter(row => row.enabled !== false).length}`,
+    `- Models catalog: ${modelStatus}`,
+    `- Endpoints: go=${redactEndpoint(state.baseURL.text)}, proxy=${redactProxy(state.proxyURL.text)}`,
+  ]
+  if (state.models.status === 'failed' && state.models.message) {
+    lines.push(`- Catalog error: ${state.models.message}`)
+  } else if (state.models.status === 'ready' && state.models.message) {
+    lines.push(`- Catalog notice: ${state.models.message}`)
+  }
+  return lines.join('\n')
+}
+
+function InfoRow({ label, value, mono = false }: { label: string; value: ReactNode; mono?: boolean }): ReactNode {
+  return <div className={css.row}>
+    <dt className={css.rowLabel}>{label}</dt>
+    <dd className={mono ? `${css.rowValue} ${css.rowValueMono}` : css.rowValue}>{value}</dd>
+  </div>
+}
+
+function StateTag({ available, t, on = 'aboutOk', off = 'aboutOff' }: {
+  available: boolean
+  t: PageViewProps['actions']['t']
+  on?: 'aboutOk' | 'pageStatusOn'
+  off?: 'aboutOff' | 'pageStatusOff'
+}): ReactNode {
+  return <Tag tone={available ? 'success' : 'quiet'}>{t(available ? on : off)}</Tag>
+}
+
+export function AboutPage({ state, actions, locale }: PageViewProps): ReactNode {
+  const t = actions.t
+  const readme = locale?.startsWith('zh') ? 'README.md' : 'README.en.md'
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { if (copyTimer.current !== undefined) clearTimeout(copyTimer.current) }, [])
+  const total = state.accounts.entries.length
+  const refreshedAt = state.accounts.entries.reduce((latest, entry) => Math.max(latest, entry.updatedAt ?? 0), 0)
+  const refreshed = refreshedAt > 0
+    ? formatDateTime(refreshedAt, locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : t('aboutNa')
+  const onCopyDiagnostics = async (): Promise<void> => {
+    const ok = await writeClipboard(buildDiagnosticsMarkdown(state))
+    setCopyState(ok ? 'copied' : 'failed')
+    if (copyTimer.current !== undefined) clearTimeout(copyTimer.current)
+    copyTimer.current = setTimeout(() => { setCopyState('idle') }, 2500)
+  }
+  return <div className={css.grid}>
+    <section className={css.card}>
+      <div className={css.cardHead}>
+        <span className={css.titleLead}>
+          <span className={css.aboutMark} aria-hidden="true"><GoRowIcon size={16} /></span>
+          <h2 className={css.cardTitle}>{t('aboutTitle')}</h2>
+        </span>
+        <Tag tone="neutral">v{CLIENT_BUILD_INFO.version}</Tag>
+      </div>
+      <dl className={css.rows}>
+        <InfoRow label={t('aboutPackage')} value={CLIENT_BUILD_INFO.packageName} mono />
+        <InfoRow label={t('aboutHost')} value={CLIENT_BUILD_INFO.supportedHosts} mono />
+        <InfoRow label={t('aboutEntry')} value={state.sidebarEntry ? t('aboutEntryValue') : t('aboutEntryHidden')} mono />
+        <InfoRow label={t('aboutBuild')} value={CLIENT_BUILD_INFO.build} />
+      </dl>
+      <div className={css.divider} />
+      <div className={css.links}>
+        <a className={css.link} href={REPO_URL} target="_blank" rel="noopener noreferrer">
+          {t('aboutRepo')}<span aria-hidden="true">↗</span>
+        </a>
+        <a className={css.link} href={`${REPO_URL}/blob/main/${readme}`} target="_blank" rel="noopener noreferrer">
+          {t('aboutDocs')}<span aria-hidden="true">↗</span>
+        </a>
+        <a className={css.link} href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
+          {t('aboutReleases')}<span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section className={css.card}>
+      <div className={css.cardHead}>
+        <h2 className={css.cardTitle}>{t('aboutDiagnostics')}</h2>
+      </div>
+      <dl className={css.rows}>
+        <InfoRow label={t('nav')} value={<StateTag available={state.enabled} t={t} on="pageStatusOn" off="pageStatusOff" />} />
+        <InfoRow label={t('aboutHistory')} value={<StateTag available={false} t={t} />} />
+        <InfoRow label={t('accountsTitle')} value={String(total)} mono />
+        <InfoRow label={t('aboutLastRefresh')} value={refreshed} mono />
+      </dl>
+      <div className={css.divider} />
+      <div className={css.diagFoot}>
+        <p className={css.diagHint}>{t('aboutExportHint')}</p>
+        <Button variant="outline" size="sm" onClick={() => { void onCopyDiagnostics() }}>
+          {t(copyState === 'copied' ? 'aboutCopiedDiagnostics'
+            : copyState === 'failed' ? 'aboutCopyFailed' : 'aboutCopyDiagnostics')}
+        </Button>
+      </div>
+    </section>
+  </div>
+}
