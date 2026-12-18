@@ -73,6 +73,10 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
       - name: Publish the verified tarball
+        env:
+          # Optional traditional npm token used only to bootstrap a brand-new
+          # package. Existing packages may use npm trusted publishing (OIDC).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -99,6 +103,10 @@ jobs:
               exit 1
             }
             echo "$file is already published with matching integrity."
+            exit 0
+          fi
+          if ! jq -e 'length > 0' <<< "$versions" && [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice title=npm publish skipped::dsh-openkodo is not yet on npm and no NPM_TOKEN secret is configured. The verified GitHub Release asset remains available; configure an npm bootstrap token to enable npm publishing."
             exit 0
           fi
           npm publish "./$file" --ignore-scripts --provenance --access public
