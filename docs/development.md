@@ -4,7 +4,11 @@
 
 ## 环境与验证
 
-开发依赖锁定 DSH `0.4.0-alpha.1`、Cordis `4.2.2-alpha.3`；当前桌面运行时为 `0.4.0-alpha.1`。需要 Node.js `^24.22.3 || >=26.13.1`。客户端与宿主的关联服务键使用 0.4 要求的 `remote:*` 形式。
+开发依赖锁定 DSH `0.4.0-alpha.1`、Cordis `4.2.2-alpha.3`；当前桌面运行时为 `0.4.0-alpha.1`。需要 Node.js `^24.22.3 || >=26.13.1`。
+
+插件同时支持 DSH 0.3.x 与 0.4.x，`engines.dsh` 因此写成 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`，peerDependencies 沿用同一范围，Cordis 与 Schemastery 分别写成 `~4.2.1 || ~4.2.2-alpha.3`、`~3.20.1 || ~3.20.2-alpha.3`。
+
+客户端关联服务键必须使用**点号**形式（`remote.credentials`、`remote.openKodoModels` 等）。DSH 0.3 的 Cordis 4.2.1 只解析点号；DSH 0.4 的 Cordis 4.2.2 通过 `normalizeServiceName` 把点号规范化为冒号，所以点号在两条线都有效，而冒号只在 0.4 有效。宿主侧的提供服务名不受客户端影响。
 
 ```sh
 npm ci --strict-peer-deps

@@ -49,7 +49,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.4.0-alpha.1']
+        include:
+          - dsh: '0.3.0-rc.4'
+            cordis: '~4.2.1'
+            cordis-loader: '~1.2.1'
+            schemastery: '~3.20.1'
+          - dsh: '0.4.0-alpha.1'
+            cordis: '~4.2.2-alpha.3'
+            cordis-loader: '~1.2.2-alpha.3'
+            schemastery: '~3.20.2-alpha.3'
     env:
       DSH_VERSION: ${{ matrix.dsh }}
     runs-on: ubuntu-latest
@@ -70,8 +78,8 @@ jobs:
           npm init -y > /dev/null
           npm install --save-exact --no-audit --no-fund --ignore-scripts --strict-peer-deps \
             "$tarball" \
-            @deepseek-ai/cordis@~4.2.2-alpha.3 \
-            @deepseek-ai/cordis-plugin-loader@~1.2.2-alpha.3 \
+            @deepseek-ai/cordis@${{ matrix.cordis }} \
+            @deepseek-ai/cordis-plugin-loader@${{ matrix.cordis-loader }} \
             @deepseek-ai/dsh@"$DSH_VERSION" \
             @deepseek-ai/dsh-llm@"$DSH_VERSION" \
             @deepseek-ai/dsh-typert-protocol@"$DSH_VERSION" \
@@ -86,7 +94,7 @@ jobs:
             @deepseek-ai/dsh-launch-environment@"$DSH_VERSION" \
             @deepseek-ai/dsh-settings@"$DSH_VERSION" \
             @deepseek-ai/dsh-timeout@"$DSH_VERSION" \
-            @deepseek-ai/schemastery@~3.20.2-alpha.3 @types/node@24
+            @deepseek-ai/schemastery@${{ matrix.schemastery }} @types/node@24
       - name: Run the installed-package smoke against the temporary consumer
         run: |
           node --expose-internals scripts/installed-smoke.mjs "$CONSUMER"

@@ -18,12 +18,14 @@ Additional features here are plan-quota display, account management/session affi
 
 ## Install
 
-Requires DSH `^0.4.0-alpha.1` (verified against 0.4.0-alpha.1) and an OpenKodo key (`ok_live_...`).
+Requires DSH `>=0.3.0-rc.1 <0.5.0-0` (both 0.3.x and 0.4.0-alpha.1 are covered by the install-smoke CI matrix) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.2.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.2.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.3.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.3.0.tgz
 ```
+
+The same archive loads on DSH 0.3.x and on 0.4.0-alpha.1: associated client service keys use the dotted form, which Cordis 4.2.1 (DSH 0.3) resolves directly and Cordis 4.2.2 (DSH 0.4) normalizes.
 
 Restart DSH, then add the key in **Settings → OpenKodo → Accounts**. Keys are stored by DSH's credential service. If `OPENKODO_API_KEY` already exists through `ok dsh` or the environment, the default account uses it. See the [headless example](examples/headless.patch.yml).
 

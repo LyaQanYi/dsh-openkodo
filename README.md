@@ -18,14 +18,16 @@
 
 ## 安装与配置
 
-需要 DSH `^0.4.0-alpha.1`（当前验证版本 0.4.0-alpha.1）和一个 OpenKodo API Key（`ok_live_...`）。
+需要 DSH `>=0.3.0-rc.1 <0.5.0-0`（同时支持 0.3.x 与 0.4.0-alpha.1，CI 两条线都跑安装冒烟）和一个 OpenKodo API Key（`ok_live_...`）。
 
 构建离线包后安装仓库根目录的安装包：
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.2.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.2.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.3.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.3.0.tgz
 ```
+
+同一个安装包在 DSH 0.3.x 与 0.4.0-alpha.1 上都能加载：客户端关联服务键写成点号形式，DSH 0.3 的 Cordis 4.2.1 只认点号，DSH 0.4 的 Cordis 4.2.2 会把点号规范化，两代都成立。
 
 重启 DSH 后，在 **设置 → OpenKodo → 账号** 填写 API Key；Key 由 DSH 凭证服务保存，插件不提供明文文件存储。若已经通过官方 `ok dsh` 或环境变量配置了 `OPENKODO_API_KEY`，默认账号会直接使用它。Headless 配置见 [示例](examples/headless.patch.yml)。
 
