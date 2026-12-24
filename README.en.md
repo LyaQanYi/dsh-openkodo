@@ -4,6 +4,12 @@ Use [OpenKodo](https://openkodo.ai/docs) in [DeepSeek Harness (DSH)](https://git
 
 This is a derivative of [Duskriver/dsh-opencode-go](https://github.com/Duskriver/dsh-opencode-go) v0.7.4 adapted to OpenKodo under the MIT license. It is independent and not endorsed by OpenKodo or the upstream author.
 
+## Screenshots
+
+![OpenKodo settings overview: account pool and 5-hour, weekly and monthly plan windows](assets/readme/openkodo-settings.png)
+
+![OpenKodo Models page: model switches, context window, input modalities and per-million-token prices](assets/readme/openkodo-models.png)
+
 ## Relationship to official `ok dsh`
 
 For a plain model connection, the official [OpenKodo CLI](https://github.com/OpenKodo/openkodo-cli) already provides `ok dsh`, which configures DSH's built-in `llm-pi-ai` provider. This plugin registers provider id `dsh-openkodo`, so both can coexist and share `OPENKODO_API_KEY`.

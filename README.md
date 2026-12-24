@@ -4,6 +4,12 @@
 
 本项目基于 [Duskriver/dsh-opencode-go](https://github.com/Duskriver/dsh-opencode-go) v0.7.4 的源码适配，保留 MIT 许可证和上游版权；它是独立衍生项目，不由 OpenKodo 或上游作者背书。
 
+## 界面截图
+
+![OpenKodo 设置概览：账号池与 5 小时、每周、每月套餐窗口](assets/readme/openkodo-settings.png)
+
+![OpenKodo 模型页：模型开关、上下文窗口、输入模态与每百万 Token 价格](assets/readme/openkodo-models.png)
+
 ## 与官方 `ok dsh` 的关系
 
 如果只需要在 DSH 里选择 OpenKodo 模型对话，可以直接使用官方 [OpenKodo CLI](https://github.com/OpenKodo/openkodo-cli) 的 `ok dsh`。它配置 DSH 内置的 `llm-pi-ai` provider；本插件的 provider id 是 `dsh-openkodo`，两者可以同时安装并共享 `OPENKODO_API_KEY`。
