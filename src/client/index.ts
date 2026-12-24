@@ -53,14 +53,14 @@ export type { PageTab } from './pages/types.ts'
 
 export { setPageTab } from './pages/nav.ts'
 
-export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'theme']
+export const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'theme']
 
 export function apply(ctx: Context): void {
   ctx.effect(() => mountPluginStyles(), 'llm-openkodo: plugin styles')
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'llm-openkodo: copy dictionaries')
   const mounted = ctx.remote.$mount(goRemote)
   ctx.effect(async () => await mounted)
-  ctx.inject(['configForms', 'remote.openKodoModels', 'remote.openKodoAccounts', 'remote.openKodoUsage'], child => {
+  ctx.inject(['configForms', 'remote:openKodoModels', 'remote:openKodoAccounts', 'remote:openKodoUsage'], child => {
     if (!isDshGoIslandContext()) mountWeb(child, child.configForms.get<OpenKodoSettings>(PROFILE_ENTRY_ID), mounted)
   })
 }
@@ -139,7 +139,7 @@ function mountWeb(ctx: Context, settings: ConfigForm<OpenKodoSettings>, mounted:
       return () => { placement.setOverlayReady(false); dispose() }
     }),
   ])
-  ctx.inject(['remote.openKodoSessionUsage'], child => {
+  ctx.inject(['remote:openKodoSessionUsage'], child => {
     if (isDshGoIslandContext()) return
     const watchSessionUsage = createUsageWatcher(child, mounted)
     const readSessionUsage = async (sessionId: string) => {

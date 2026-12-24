@@ -1052,19 +1052,19 @@ export async function createDshGoSimulator(initialScenario = 'multi-healthy') {
     const dshRange = manifest.engines?.dsh ?? ''
     const nodeRange = manifest.engines?.node ?? ''
 
-    // 1. DSH Go version compatibility (0.3.0-rc.2, 0.3.0 stable, 0.3.1 future)
-    const fits030Rc2 = dshRange ? satisfies('0.3.0-rc.2', dshRange, { includePrerelease: true }) : true
-    const fits030 = dshRange ? satisfies('0.3.0', dshRange, { includePrerelease: true }) : true
-    const fits031 = dshRange ? satisfies('0.3.1', dshRange, { includePrerelease: true }) : true
-    const nodeFits200 = nodeRange ? satisfies('24.22.3', nodeRange) : true
+    // 1. DSH version compatibility (declared 0.4 alpha target and next stable/minor)
+    const fits040Alpha1 = dshRange ? satisfies('0.4.0-alpha.1', dshRange, { includePrerelease: true }) : true
+    const fits040 = dshRange ? satisfies('0.4.0', dshRange, { includePrerelease: true }) : true
+    const fits049 = dshRange ? satisfies('0.4.9', dshRange, { includePrerelease: true }) : true
+    const nodeFits = nodeRange ? satisfies('24.22.3', nodeRange, { includePrerelease: true }) : true
 
     checks.push({
-      level: fits030 && fits030Rc2 && fits031 && nodeFits200 ? 'ok' : 'error',
+      level: fits040Alpha1 && fits040 && fits049 && nodeFits ? 'ok' : 'error',
       area: 'enable',
-      title: fits030 && fits030Rc2 && fits031 && nodeFits200
-        ? 'DSH 0.3.0 稳定版与 0.3.x 全系列兼容（DSH Go 最新版可直接启用）'
-        : 'DSH 0.3.0 / 0.3.x 兼容性未完全满足',
-      detail: `engines.dsh="${dshRange}" (0.3.0-rc.2=${fits030Rc2}, 0.3.0=${fits030}, 0.3.1=${fits031}), engines.node="${nodeRange}"`,
+      title: fits040Alpha1 && fits040 && fits049 && nodeFits
+        ? 'DSH 0.4.0-alpha.1 与 0.4.x 全系列兼容'
+        : 'DSH 0.4.0-alpha.1 / 0.4.x 兼容性未完全满足',
+      detail: `engines.dsh="${dshRange}" (0.4.0-alpha.1=${fits040Alpha1}, 0.4.0=${fits040}, 0.4.9=${fits049}), engines.node="${nodeRange}"`,
     })
 
     // 2. cordis.patch.yml & peerDependencies check

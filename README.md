@@ -12,13 +12,13 @@
 
 ## 安装与配置
 
-需要 DSH 0.3.x（开发基线为 0.3.0-rc.2，当前桌面运行时报告 0.3.0-rc.3）和一个 OpenKodo API Key（`ok_live_...`）。
+需要 DSH `^0.4.0-alpha.1`（当前验证版本 0.4.0-alpha.1）和一个 OpenKodo API Key（`ok_live_...`）。
 
 构建离线包后安装仓库根目录的安装包：
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.1.1.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.1.1.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.2.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.2.0.tgz
 ```
 
 重启 DSH 后，在 **设置 → OpenKodo → 账号** 填写 API Key；Key 由 DSH 凭证服务保存，插件不提供明文文件存储。若已经通过官方 `ok dsh` 或环境变量配置了 `OPENKODO_API_KEY`，默认账号会直接使用它。Headless 配置见 [示例](examples/headless.patch.yml)。

@@ -12,11 +12,11 @@ Additional features here are plan-quota display, account management/session affi
 
 ## Install
 
-Requires DSH 0.3.x (development baseline 0.3.0-rc.2; the current desktop runtime reports 0.3.0-rc.3) and an OpenKodo key (`ok_live_...`).
+Requires DSH `^0.4.0-alpha.1` (verified against 0.4.0-alpha.1) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.1.1.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.1.1.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.2.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.2.0.tgz
 ```
 
 Restart DSH, then add the key in **Settings → OpenKodo → Accounts**. Keys are stored by DSH's credential service. If `OPENKODO_API_KEY` already exists through `ok dsh` or the environment, the default account uses it. See the [headless example](examples/headless.patch.yml).
