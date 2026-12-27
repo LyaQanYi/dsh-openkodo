@@ -16,7 +16,7 @@ const accepts = (version: string, range: string) => satisfies(version, range, { 
 describe('DSH 0.3 and 0.4 dual support', () => {
   it('declares an engines.dsh range that covers the 0.3 line and the 0.4 line', () => {
     const { dsh } = manifest.engines
-    for (const version of ['0.3.0-rc.1', '0.3.0-rc.4', '0.3.0', '0.3.9', '0.4.0-alpha.1', '0.4.0', '0.4.9']) {
+    for (const version of ['0.3.0-rc.1', '0.3.0-rc.4', '0.3.0', '0.3.9', '0.4.0-alpha.1', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0', '0.4.9']) {
       expect(accepts(version, dsh), `${version} should be supported`).toBe(true)
     }
     // 0.2.x predates the plugin's own compatibility baseline, and 0.5 is a new line.
@@ -36,12 +36,15 @@ describe('DSH 0.3 and 0.4 dual support', () => {
     const cordis = manifest.peerDependencies['@deepseek-ai/cordis']
     expect(accepts('4.2.1', cordis)).toBe(true)
     expect(accepts('4.2.2-alpha.3', cordis)).toBe(true)
+    expect(accepts('4.3.0', cordis)).toBe(true)
     expect(accepts('4.1.9', cordis)).toBe(false)
+    expect(accepts('4.4.0', cordis)).toBe(false)
 
     const schemastery = manifest.peerDependencies['@deepseek-ai/schemastery']
     expect(accepts('3.20.1', schemastery)).toBe(true)
     expect(accepts('3.20.2-alpha.3', schemastery)).toBe(true)
-    expect(accepts('3.21.0', schemastery)).toBe(false)
+    expect(accepts('3.21.0', schemastery)).toBe(true)
+    expect(accepts('3.22.0', schemastery)).toBe(false)
   })
 
   it('declares the development baseline inside engines.dsh', () => {
@@ -49,8 +52,8 @@ describe('DSH 0.3 and 0.4 dual support', () => {
   })
 
   it('spells associated client service keys with dots so Cordis 4.2.1 also resolves them', () => {
-    // Cordis 4.2.1 (DSH 0.3) matches "remote.<name>" literally; Cordis 4.2.2 normalizes
-    // dots to colons. A colon spelling therefore breaks DSH 0.3 silently: the inject
+    // Cordis 4.2.1 (DSH 0.3) matches "remote.<name>" literally; Cordis 4.2.2 and 4.3
+    // normalize dots to colons. A colon spelling therefore breaks DSH 0.3 silently: the inject
     // callback never fires and the OpenKodo UI disappears without any error.
     for (const key of ['remote.credentials', 'remote.openKodoModels', 'remote.openKodoAccounts',
       'remote.openKodoUsage', 'remote.openKodoSessionUsage']) {

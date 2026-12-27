@@ -1055,9 +1055,10 @@ export async function createDshGoSimulator(initialScenario = 'multi-healthy') {
     // 1. DSH version compatibility (0.3 line and 0.4 line are both supported)
     const fits03 = dshRange ? satisfies('0.3.0-rc.4', dshRange, { includePrerelease: true }) : true
     const fits04Alpha1 = dshRange ? satisfies('0.4.0-alpha.1', dshRange, { includePrerelease: true }) : true
+    const fits04Rc1 = dshRange ? satisfies('0.4.0-rc.1', dshRange, { includePrerelease: true }) : true
     const fits049 = dshRange ? satisfies('0.4.9', dshRange, { includePrerelease: true }) : true
     const nodeFits = nodeRange ? satisfies('24.22.3', nodeRange, { includePrerelease: true }) : true
-    const dshFits = fits03 && fits04Alpha1 && fits049 && nodeFits
+    const dshFits = fits03 && fits04Alpha1 && fits04Rc1 && fits049 && nodeFits
 
     checks.push({
       level: dshFits ? 'ok' : 'error',
@@ -1065,7 +1066,7 @@ export async function createDshGoSimulator(initialScenario = 'multi-healthy') {
       title: dshFits
         ? 'DSH 0.3.x 与 0.4.x 双线兼容'
         : 'DSH 0.3.x / 0.4.x 兼容性未完全满足',
-      detail: `engines.dsh="${dshRange}" (0.3.0-rc.4=${fits03}, 0.4.0-alpha.1=${fits04Alpha1}, 0.4.9=${fits049}), engines.node="${nodeRange}"`,
+      detail: `engines.dsh="${dshRange}" (0.3.0-rc.4=${fits03}, 0.4.0-alpha.1=${fits04Alpha1}, 0.4.0-rc.1=${fits04Rc1}, 0.4.9=${fits049}), engines.node="${nodeRange}"`,
     })
 
     // 2. cordis.patch.yml & peerDependencies check
