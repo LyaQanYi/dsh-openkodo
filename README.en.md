@@ -32,8 +32,8 @@ Additional features here are plan-quota display, account management/session affi
 Requires DSH `>=0.3.0-rc.1 <0.5.0-0` (0.3.x and 0.4.x through 0.4.1-alpha.1 are covered by the install-smoke CI matrix: 0.3.0-rc.4, 0.4.0-alpha.1, 0.4.0-rc.1, 0.4.0-rc.2 and 0.4.1-alpha.1) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.6.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.6.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.4.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.4.0.tgz
 ```
 
 The same archive loads on DSH 0.3.x and on 0.4.x (including 0.4.1-alpha.1): associated client service keys use the dotted form, which Cordis 4.2.1 (DSH 0.3) resolves directly and Cordis 4.2.2 / 4.3 (DSH 0.4) normalizes. Host registration prefers `ctx.use()` from Cordis 4.3.1 and falls back to `ctx.plugin()` on older hosts.

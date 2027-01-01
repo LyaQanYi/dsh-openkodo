@@ -34,8 +34,8 @@
 构建离线包后安装仓库根目录的安装包：
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.6.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.6.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.4.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.4.0.tgz
 ```
 
 同一个安装包在 DSH 0.3.x 与 0.4.x（含 0.4.1-alpha.1）上都能加载：客户端关联服务键写成点号形式，DSH 0.3 的 Cordis 4.2.1 只认点号，DSH 0.4 的 Cordis 4.2.2 / 4.3 会把点号规范化，两代都成立；宿主注册优先使用 Cordis 4.3.1 起的 `ctx.use()`，旧版回退到 `ctx.plugin()`。
