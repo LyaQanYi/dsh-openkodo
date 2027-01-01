@@ -1,4 +1,15 @@
-# dsh-openkodo
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/logo-dark.png">
+    <img src="assets/readme/logo-light.png" alt="OpenKodo" width="480">
+  </picture>
+</p>
+
+<h1 align="center">dsh-openkodo</h1>
+
+<p align="center">
+  <a href="README.md">简体中文</a>
+</p>
 
 Use [OpenKodo](https://openkodo.ai/docs) in [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness): live plan windows, model pricing/visibility, multiple API keys and local per-session token usage.
 
@@ -21,8 +32,8 @@ Additional features here are plan-quota display, account management/session affi
 Requires DSH `>=0.3.0-rc.1 <0.5.0-0` (0.3.x and 0.4.x through 0.4.0-rc.1 are covered by the install-smoke CI matrix) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.3.1.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.3.1.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.3.2.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.3.2.tgz
 ```
 
 The same archive loads on DSH 0.3.x and on 0.4.x (including 0.4.0-rc.1): associated client service keys use the dotted form, which Cordis 4.2.1 (DSH 0.3) resolves directly and Cordis 4.2.2 / 4.3 (DSH 0.4) normalizes.

@@ -61,7 +61,7 @@ describe('settings nav glyph: host icon seat', () => {
     expect(document.querySelector(STYLE_SELECTOR)).toBeNull()
   })
 
-  it('renders the hand-drawn go mark at the host-provided size', () => {
+  it('renders the OpenKodo K mark at the host-provided size', () => {
     const host = harness({ seat: true })
     installSettingsNavIcon(host.ctx as never)
     const component = host.registrations[0]!.component as (owner?: { size?: number }) => ReactElement

@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { GO_ROW_GEOMETRY, GoRowIcon } from '../../src/client/GoMark.tsx'
+import { GoRowIcon } from '../../src/client/GoMark.tsx'
 
 afterEach(() => { cleanup() })
 
-const HAND_DRAWN_GO = 'M12.15 4.25C6.45 3.45 2.5 6.8 2.5 11.85c0 4.92 3.3 7.95 8.02 7.95 1.17 0 2.3-.15 3.13-.55M10.52 14.25v5.55'
+const OPENKODO_ROW_PATH = 'M4.22 4.47V20.27M13.07 4.47L4.22 12.81M4.22 12.81L14.06 20.27'
 
 function decodeRgbaPng(bytes: Buffer): { width: number; height: number; pixels: Buffer } {
   let offset = 8
@@ -69,7 +69,7 @@ function decodeRgbaPng(bytes: Buffer): { width: number; height: number; pixels: 
 }
 
 describe('sidebar row mark', () => {
-  it('renders the hand-drawn go mark in a 24-unit box', () => {
+  it('renders the OpenKodo K mark in a 24-unit box', () => {
     const { container } = render(<GoRowIcon size={16} />)
     const svg = container.querySelector('svg') as SVGElement
     expect(svg).not.toBeNull()
@@ -81,25 +81,20 @@ describe('sidebar row mark', () => {
     expect(svg.style.display).toBe('block')
 
     const path = container.querySelector('path') as SVGPathElement
-    expect(path.getAttribute('d')).toBe(HAND_DRAWN_GO)
+    expect(path.getAttribute('d')).toBe(OPENKODO_ROW_PATH)
     expect(path.getAttribute('stroke')).toBe('currentColor')
-    expect(path.getAttribute('stroke-width')).toBe('2.05')
+    expect(path.getAttribute('stroke-width')).toBe('2.47')
     expect(path.getAttribute('stroke-linecap')).toBe('round')
     expect(path.getAttribute('stroke-linejoin')).toBe('round')
 
     const circles = [...container.querySelectorAll('circle')]
-    expect(circles).toHaveLength(2)
-    const [stone, outline] = circles as SVGElement[]
-    expect(stone.getAttribute('cx')).toBe('10.65')
-    expect(stone.getAttribute('cy')).toBe('12.3')
-    expect(stone.getAttribute('r')).toBe('3.75')
-    expect(stone.getAttribute('fill')).toBe('currentColor')
-    expect(outline.getAttribute('cx')).toBe('17.85')
-    expect(outline.getAttribute('cy')).toBe('12.05')
-    expect(outline.getAttribute('r')).toBe('3.73')
-    expect(outline.getAttribute('stroke')).toBe('currentColor')
-    expect(outline.getAttribute('stroke-width')).toBe('1.95')
-    expect(outline.getAttribute('fill')).toBeNull()
+    expect(circles).toHaveLength(1)
+    const dot = circles[0] as SVGElement
+    expect(dot.getAttribute('cx')).toBe('18.53')
+    expect(dot.getAttribute('cy')).toBe('4.97')
+    expect(dot.getAttribute('r')).toBe('2.47')
+    expect(dot.getAttribute('fill')).toBe('currentColor')
+    expect(dot.getAttribute('stroke')).toBeNull()
   })
 
   it('honours the expanded, collapsed and default host sizes', () => {
@@ -137,14 +132,9 @@ describe('package icon', () => {
   const root = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement
   const attrs = (element: Element | null) =>
     Object.fromEntries([...(element?.attributes ?? [])].map(({ name, value }) => [name, value]))
-  const gradient = (id: string) => root.querySelector(`linearGradient[id="${id}"]`)
-  const stops = (id: string) =>
-    [...root.querySelectorAll(`linearGradient[id="${id}"] stop`)].map(stop => stop.getAttribute('stop-color'))
-  const precedes = (first: Element | null, second: Element | null) =>
-    Boolean(first && second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING))
-  const mark = root.querySelector('g[transform]')
-  const outline = root.querySelector('path')
-  const [stone, hollow] = [...root.querySelectorAll('circle')]
+  const tile = root.querySelector('rect')
+  const mark = root.querySelector('path')
+  const dot = root.querySelector('circle')
 
   it('is the manifest icon, ships in the package and stays under the Host size cap', () => {
     const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
@@ -155,7 +145,7 @@ describe('package icon', () => {
     expect(Buffer.byteLength(png)).toBeLessThanOrEqual(256 * 1024)
   })
 
-  it('keeps the brand colour on a transparent canvas for both icon surfaces', () => {
+  it('keeps the OpenKodo palette on a transparent canvas for both icon surfaces', () => {
     const decoded = decodeRgbaPng(png)
     expect(decoded.width).toBe(512)
     expect(decoded.height).toBe(512)
@@ -168,61 +158,43 @@ describe('package icon', () => {
         decoded.pixels[index + 3]!,
       ]
     }
-    expect(pixel(0, 0)).toEqual([0, 0, 0, 0])
-    expect(pixel(decoded.width - 1, 0)).toEqual([0, 0, 0, 0])
-    expect(pixel(0, decoded.height - 1)).toEqual([0, 0, 0, 0])
-    expect(pixel(decoded.width - 1, decoded.height - 1)).toEqual([0, 0, 0, 0])
-    expect(pixel(259, 91)).toEqual([105, 185, 255, 255])
-    expect(pixel(224, 420)).toEqual([74, 124, 238, 255])
-    expect(pixel(227, 220)).toEqual([56, 213, 163, 255])
-    expect(pixel(227, 340)).toEqual([42, 194, 161, 255])
-    expect(pixel(460, 257)).toEqual([90, 155, 247, 255])
+    expect(pixel(0, 0)[3]).toBe(0)
+    expect(pixel(decoded.width - 1, 0)[3]).toBe(0)
+    expect(pixel(0, decoded.height - 1)[3]).toBe(0)
+    expect(pixel(decoded.width - 1, decoded.height - 1)[3]).toBe(0)
+    expect(pixel(256, 256)).toEqual([8, 9, 10, 255])
+    expect(pixel(144, 200)).toEqual([244, 241, 234, 255])
+    expect(pixel(376, 136)).toEqual([255, 106, 61, 255])
+    expect(pixel(220, 196)).toEqual([244, 241, 234, 255])
     let opaque = 0
-    let coloured = 0
+    let tilePixels = 0
+    let creamPixels = 0
+    let orangePixels = 0
     for (let index = 0; index < decoded.pixels.length; index += 4) {
       const red = decoded.pixels[index]!
       const green = decoded.pixels[index + 1]!
       const blue = decoded.pixels[index + 2]!
       if (decoded.pixels[index + 3]! <= 16) continue
       opaque += 1
-      if (Math.max(red, green, blue) - Math.min(red, green, blue) > 8) coloured += 1
+      if (Math.abs(red - 8) <= 6 && Math.abs(green - 9) <= 6 && Math.abs(blue - 10) <= 6) tilePixels += 1
+      if (Math.abs(red - 244) <= 8 && Math.abs(green - 241) <= 8 && Math.abs(blue - 234) <= 8) creamPixels += 1
+      if (Math.abs(red - 255) <= 8 && Math.abs(green - 106) <= 8 && Math.abs(blue - 61) <= 8) orangePixels += 1
     }
     expect(opaque).toBeGreaterThan(0)
-    expect(coloured / opaque).toBeGreaterThan(0.9)
+    expect(tilePixels / opaque).toBeGreaterThan(0.8)
+    expect(creamPixels / opaque).toBeGreaterThan(0.07)
+    expect(orangePixels / opaque).toBeGreaterThan(0.01)
   })
 
-  it('maps the 24-unit sidebar mark across the 36-unit image canvas without double padding', () => {
-    expect(root.getAttribute('viewBox')).toBe('0 0 36 36')
-    const placed = /translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)/.exec(mark?.getAttribute('transform') ?? '')?.slice(1).map(Number)
-    expect(placed?.slice(0, 2)).toEqual([0, 0])
-    expect(placed?.[2]).toBeCloseTo(36 / GO_ROW_GEOMETRY.viewBox, 4)
-    expect(attrs(mark)).toMatchObject({ fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-  })
-
-  it('traces GO_ROW_GEOMETRY, so the row icon and the package icon cannot drift apart', () => {
-    expect(outline?.getAttribute('d')).toBe(GO_ROW_GEOMETRY.path)
-    expect(attrs(stone)).toMatchObject({
-      cx: String(GO_ROW_GEOMETRY.stone.cx), cy: String(GO_ROW_GEOMETRY.stone.cy), r: String(GO_ROW_GEOMETRY.stone.r),
+  it('draws the rounded-square tile, cream K and orange dot on the 1024-unit canvas', () => {
+    expect(root.getAttribute('viewBox')).toBe('0 0 1024 1024')
+    expect(attrs(tile)).toMatchObject({ width: '1024', height: '1024', rx: '254', fill: '#08090A' })
+    expect(attrs(mark)).toMatchObject({
+      d: 'M288 256V768M575 256L288 526.5M288 526.5L607 768',
+      fill: 'none', stroke: '#F4F1EA', 'stroke-width': '80',
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round',
     })
-    expect(attrs(hollow)).toMatchObject({
-      cx: String(GO_ROW_GEOMETRY.outline.cx), cy: String(GO_ROW_GEOMETRY.outline.cy), r: String(GO_ROW_GEOMETRY.outline.r),
-    })
-  })
-
-  it('wears the Host palette: blue outline and hollow stone, green-to-teal filled stone', () => {
-    expect(attrs(outline)).toMatchObject({ 'stroke-width': '2.3' })
-    expect(outline?.parentElement?.getAttribute('stroke')).toBe('url(#a)')
-    expect(attrs(stone)).toMatchObject({ fill: 'url(#b)', stroke: 'none' })
-    expect(attrs(hollow)).toMatchObject({ 'stroke-width': '2.15' })
-    expect(hollow?.parentElement?.getAttribute('stroke')).toBe('url(#a)')
-    expect(hollow?.getAttribute('fill')).toBeNull()
-    expect(precedes(outline, stone)).toBe(true)
-    expect(precedes(stone, hollow)).toBe(true)
-    expect(stops('a')).toEqual(['#69B9FF', '#324DE2'])
-    expect(stops('b')).toEqual(['#45E7A4', '#05909D'])
-    for (const id of ['a', 'b']) {
-      expect(attrs(gradient(id))).toMatchObject({ gradientUnits: 'userSpaceOnUse', x1: '18.004', x2: '18.004', y1: '4.473', y2: '31.425' })
-    }
+    expect(attrs(dot)).toMatchObject({ cx: '752', cy: '272', r: '80', fill: '#FF6A3D' })
   })
 
   it('renders as a standalone image: no inherited colour, script, style or external reference', () => {
