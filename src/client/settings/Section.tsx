@@ -65,6 +65,8 @@ export function SettingsContent({ tab, state, actions, locale, surface }: {
       return <ModelsSettings state={state} t={t} locale={locale} disabled={disabled} surface={surface}
         setAutoEnableNewModels={actions.setAutoEnableNewModels}
         setModelEnabled={actions.setModelEnabled} loadModels={actions.loadModels}
+        setModelDefaultEffort={actions.setModelDefaultEffort}
+        setModelContextWindow={actions.setModelContextWindow}
         />
     case 'appearance':
       return <AppearanceSettings state={state} t={t} disabled={disabled} saving={state.saving}

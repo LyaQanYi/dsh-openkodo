@@ -164,6 +164,12 @@ export function themeStyle(tokens: GoThemeTokens): CSSProperties {
     '--go-surface-3': dark
       ? `color-mix(in srgb, ${tokens.surface2} 95%, #ffffff)`
       : `color-mix(in srgb, ${tokens.surface} 45%, ${tokens.surface2})`,
+    '--go-segment-track': 'var(--go-surface-sunken)',
+    '--go-segment-selected': 'var(--go-surface-3)',
+    '--go-hover': 'var(--go-surface-2)',
+    '--go-elevated-hover': 'var(--go-surface-3)',
+    '--go-settings-stroke': 'var(--go-border)',
+    '--go-settings-fill': 'var(--go-surface)',
     '--go-border': tokens.border,
     '--go-border-subtle': `color-mix(in srgb, ${tokens.border} 60%, transparent)`,
     '--go-border-strong': tokens.borderStrong,
@@ -191,6 +197,7 @@ export function themeStyle(tokens: GoThemeTokens): CSSProperties {
     '--go-shadow': tokens.shadow,
     '--go-success': tokens.success,
     '--go-warning': tokens.warning,
+    '--go-warning-text': 'var(--go-warning)',
     '--go-danger': tokens.danger,
     '--go-font': tokens.font,
     '--go-display-font': tokens.displayFont,

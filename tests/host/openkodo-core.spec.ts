@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { OpenKodoAdapter } from '../../src/host/llm/adapter.ts'
 import { PROVIDER_ID } from '../../src/shared/contracts.ts'
 import { parseGoUsage, parseOpenKodoUsagePayload } from '../../src/shared/usage.ts'
@@ -208,6 +208,33 @@ describe('OpenKodo core contracts', () => {
     const chunks = await drain(adapter.stream(request('glm-5.3', { sessionId: 'partial-session' as never })))
     expect(chunks.some(c => c.type === 'text-delta' && c.text === 'partial')).toBe(true)
     expect(gw.requests.filter(r => r.url === '/v1/chat/completions').map(r => r.auth)).toEqual(['Bearer ok_live_first'])
+    await adapter.dispose()
+  })
+
+  it('applies per-model default reasoning effort and effective context window', async () => {
+    const gw = await gateway()
+    closers.push(gw.close)
+    let config = {
+      ...DEFAULT_CONFIG, baseURL: gw.url, refreshMinutes: 60,
+      modelDefaultEffort: { 'deepseek-v4.1-flash-1017': 'high' },
+      modelContextWindows: { 'deepseek-v4.1-flash-1017': 200_000 },
+    }
+    const adapter = new OpenKodoAdapter({ config: () => config, resolveApiKey: async () => 'ok_live_test' })
+
+    const resolved = await adapter.resolveModel(PROVIDER_ID, 'deepseek-v4.1-flash-1017')
+    expect(resolved.context?.contextWindow).toBe(200_000)
+    expect(resolved.reasoning?.defaultEffort).toBe(ReasoningEffortId('high'))
+
+    const prepared = await adapter.prepareCall(PROVIDER_ID, 'deepseek-v4.1-flash-1017')
+    expect(prepared.model.context?.contextWindow).toBe(200_000)
+    expect(prepared.model.reasoning?.defaultEffort).toBe(ReasoningEffortId('high'))
+
+    await drain(adapter.stream(request('deepseek-v4.1-flash-1017')))
+    const body = gw.requests.find(r => r.url === '/v1/chat/completions')!.body as Record<string, unknown>
+    expect(body).toMatchObject({ reasoning_effort: 'high', max_tokens: 65_536 })
+
+    config = { ...config, modelContextWindows: { 'deepseek-v4.1-flash-1017': 5_000_000 } }
+    expect((await adapter.resolveModel(PROVIDER_ID, 'deepseek-v4.1-flash-1017')).context?.contextWindow).toBe(1_000_000)
     await adapter.dispose()
   })
 

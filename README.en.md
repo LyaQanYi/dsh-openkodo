@@ -32,8 +32,8 @@ Additional features here are plan-quota display, account management/session affi
 Requires DSH `>=0.3.0-rc.1 <0.5.0-0` (0.3.x and 0.4.x through 0.4.1-alpha.1 are covered by the install-smoke CI matrix: 0.3.0-rc.4, 0.4.0-alpha.1, 0.4.0-rc.1, 0.4.0-rc.2 and 0.4.1-alpha.1) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.4.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.4.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.5.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.5.0.tgz
 ```
 
 The same archive loads on DSH 0.3.x and on 0.4.x (including 0.4.1-alpha.1): associated client service keys use the dotted form, which Cordis 4.2.1 (DSH 0.3) resolves directly and Cordis 4.2.2 / 4.3 (DSH 0.4) normalizes. Host registration prefers `ctx.use()` from Cordis 4.3.1 and falls back to `ctx.plugin()` on older hosts.
@@ -43,7 +43,7 @@ Restart DSH, then add the key in **Settings → OpenKodo → Accounts**. Keys ar
 ## Behaviour and limits
 
 - **Quota**: reads `GET /api/plugin/usage` and displays the service's 5-hour, 7-day and plan percentages with reset times. Wallet accounts without plan windows say so instead of showing 0%. Plan credits are never presented as USD, and reaching 100% is not used to declare an account exhausted because Wallet overflow may continue. Routing follows actual API failures only.
-- **Models**: authenticated `/v1/models` decides which chat models an account may use. The optional public catalog supplies `kind` filtering and prices; media models never enter the chat picker. No hardcoded fallback price list is shipped.
+- **Models**: authenticated `/v1/models` decides which chat models an account may use. The optional public catalog supplies `kind` filtering and prices; media models never enter the chat picker. No hardcoded fallback price list is shipped. The Models page supports combinable filters and sorting by visibility, new, deprecated and customized status; per-model default reasoning effort and a custom effective context window can be saved (the latter only tightens DSH's local context meter and auto-compaction baseline without changing the upstream model's real capacity).
 - **Prices**: listed USD per million tokens for input, output and cache read/write when the public catalog provides them. Session cost is a clearly labelled catalog-price estimate, not a bill. Quota percentages are authoritative.
 - **Inference**: one HTTPS OpenAI-compatible Chat Completions + SSE path at `https://api.openkodo.ai/v1`; tools and images are forwarded. Reasoning levels come from each descriptor's `reasoning_efforts`, including DeepSeek `none`. There is no WebSocket or per-model Responses/Anthropic transport in this version.
 - **Accounts**: session affinity and in-process load balancing across explicitly configured keys. Failover may try another enabled account only before output, tool calls or positive usage. OpenKodo limits normally belong to the account, so multiple keys for one account do not add quota. Ambiguous or partly emitted turns are never automatically replayed.

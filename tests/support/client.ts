@@ -26,7 +26,7 @@ beforeEach(() => {
     disconnect() {}
   })
 })
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); try { globalThis.localStorage?.clear() } catch {} })
 
 export function testHostTheme(initial: 'dark' | 'light' = 'light') {
   let active = { id: 'custom-theme', colorScheme: initial }
@@ -117,6 +117,14 @@ export function acceptFormWrites<T>(host: ReturnType<typeof createConfigForm<T>>
         for (const doc of [value, user]) doc[field] = { ...doc[field] as object, [op.path[1]!]: structuredClone(op.value) }
         continue
       }
+      if (op.path.length === 2 && op.op === 'unset') {
+        for (const doc of [value, user]) {
+          const nested = { ...(doc[field] as Record<string, unknown> | undefined) }
+          delete nested[op.path[1]!]
+          doc[field] = nested
+        }
+        continue
+      }
       if (op.path.length !== 1) throw new Error('Unsupported fixture path')
       if (op.op === 'set') { value[field] = structuredClone(op.value); user[field] = structuredClone(op.value) }
       else { delete user[field]; value[field] = (snapshot.base as Record<string, unknown> | undefined)?.[field] }
@@ -157,8 +165,12 @@ export function sectionStateOf(overrides: Partial<OpenKodoSectionState> = {}): O
     knownModelIds: [],
     deferredModelIds: [],
     modelVisibility: {},
+    modelDefaultEffort: {},
+    modelContextWindows: {},
+    modelBudgetSaving: false,
     pickerSaving: false,
     pickerFailed: false,
+    effortFailed: false,
     enabledFailed: false,
     usageDisplay: field('auto'),
     usagePillStyle: field('badge'),

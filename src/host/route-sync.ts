@@ -99,7 +99,8 @@ function installModelDiscovery(ctx: Context, { current, catalogs }: RouteOptions
 
 function pickerSettingsKey(cfg: OpenKodoConfig): string {
   return JSON.stringify([
-    cfg.modelVisibility ?? {}, cfg.autoEnableNewModels !== false, cfg.knownModelIds ?? [], cfg.deferredModelIds ?? [],
+    cfg.modelVisibility ?? {}, cfg.modelDefaultEffort ?? {}, cfg.modelContextWindows ?? {},
+    cfg.autoEnableNewModels !== false, cfg.knownModelIds ?? [], cfg.deferredModelIds ?? [],
     cfg.baseURL, cfg.proxyURL, cfg.showModelMultiplier !== false,
   ])
 }

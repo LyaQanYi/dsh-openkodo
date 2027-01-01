@@ -7,13 +7,30 @@ import {
   IconChevronDownOutlineRegular as ChevronDown,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en, Translate } from '../i18n/index.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { isNewModel, type GoModel } from '../../shared/contracts.ts'
+import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from 'react'
+import { isNewModel, modelDefaultEffortOf, ownEntry, type GoModel } from '../../shared/contracts.ts'
 import { resolveModelMultiplierBadge } from '../models/quota-badge.ts'
 import { ModelDetails } from './ModelDetails.tsx'
+import { ModelBudget, ModelBudgetSummary } from './ModelBudget.tsx'
+import {
+  MODEL_ATTRIBUTE_FILTERS,
+  emptyModelFilters,
+  hasModelBudgetOverride,
+  isModelCustomized,
+  type ModelAttributeFilter,
+  type ModelFilterCounts,
+  type ModelFilterState,
+  type ModelSortMode,
+  type ModelVisibilityFilter,
+} from './model-filter.ts'
 
-export type ModelSortMode = 'default' | 'multiplier' | 'context' | 'release'
-export type ModelFilterMode = 'all' | 'enabled' | 'disabled' | 'new' | 'deprecated'
+const VISIBILITY_FILTERS: readonly ModelVisibilityFilter[] = ['all', 'enabled', 'disabled']
+const VISIBILITY_LABEL_KEYS = {
+  all: 'filterAll', enabled: 'filterEnabled', disabled: 'filterDisabled',
+} as const satisfies Record<ModelVisibilityFilter, keyof typeof en>
+const ATTRIBUTE_LABEL_KEYS = {
+  new: 'filterNew', deprecated: 'filterDeprecated', customized: 'filterCustomized',
+} as const satisfies Record<ModelAttributeFilter, keyof typeof en>
 
 export interface BatchUndoState {
   keys: readonly string[]
@@ -22,128 +39,139 @@ export interface BatchUndoState {
   count: number
 }
 
+type ModelDetailTab = 'overview' | 'budget'
+
 export interface ModelViewState {
   all: readonly GoModel[]
   entries: readonly GoModel[]
+  counts: ModelFilterCounts
   now: number
   query: string
-  filter: ModelFilterMode
+  filters: ModelFilterState
   sortMode: ModelSortMode
   batchUndo: BatchUndoState | null
   setQuery: (next: string) => void
-  setFilter: (next: ModelFilterMode) => void
+  setFilters: Dispatch<SetStateAction<ModelFilterState>>
   setSortMode: (next: ModelSortMode) => void
   setBatchUndo: (next: BatchUndoState | null) => void
 }
 
-export function filterAndSortModels(input: {
-  all: readonly GoModel[]
-  query: string
-  filter: ModelFilterMode
-  sortMode: ModelSortMode
-  now: number
-  enabledModels: ReadonlySet<GoModel>
-}): GoModel[] {
-  const { all, query, filter, sortMode, now, enabledModels } = input
-  const normalized = query.trim().toLocaleLowerCase()
-  const filtered = all.filter(model => `${model.name ?? ''} ${model.id}`.toLocaleLowerCase().includes(normalized)
-    && (filter === 'all'
-      || filter === 'enabled' && enabledModels.has(model)
-      || filter === 'disabled' && !enabledModels.has(model)
-      || filter === 'new' && isNewModel(model, now)
-      || filter === 'deprecated' && model.deprecated))
-  if (sortMode === 'default') return filtered
-  if (sortMode === 'context') {
-    return filtered.sort((a, b) => {
-      const ca = a.contextWindow ?? 0
-      const cb = b.contextWindow ?? 0
-      return cb - ca
-    })
-  }
-  if (sortMode === 'release') {
-    return filtered.sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''))
-  }
-  const rateOf = (entry: GoModel): number => entry.price?.input ?? Number.POSITIVE_INFINITY
-  return filtered.sort((a, b) => rateOf(a) - rateOf(b))
-}
-
-export function useDisclosurePopover(open: boolean, onClose: () => void) {
+export function useDisclosurePopover(open: boolean, onClose: () => void, onEscape?: () => boolean | void) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const closeRef = useRef(onClose)
+  const escapeRef = useRef(onEscape)
+  closeRef.current = onClose
+  escapeRef.current = onEscape
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: MouseEvent): void => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) onClose()
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) closeRef.current()
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
+      if (event.defaultPrevented || event.key !== 'Escape') return
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
       event.preventDefault()
-      onClose()
+      event.stopPropagation()
+      if (escapeRef.current) {
+        if (escapeRef.current() === true) return
+      } else closeRef.current()
       triggerRef.current?.focus()
     }
     document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('keydown', onKeyDown, { capture: true })
     return () => {
       document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keydown', onKeyDown, { capture: true })
     }
-  }, [open, onClose])
+  }, [open])
   return { wrapRef, triggerRef }
 }
 
-export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySaving, onModelEnabled, view }: {
+export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySaving, onModelEnabled, view,
+  modelDefaultEffort, contextWindows, budgetBusy, onModelDefaultEffort, onSetContextWindow }: {
   enabledModels: ReadonlySet<GoModel>
   t: Translate
   locale?: string
   disabled: boolean
   visibilitySaving: boolean
   onModelEnabled: (id: string | readonly string[], enabled: boolean) => Promise<boolean>
+  modelDefaultEffort: Readonly<Record<string, string>>
+  contextWindows: Readonly<Record<string, number>>
+  budgetBusy: boolean
+  onModelDefaultEffort: (id: string, effort: string | undefined) => Promise<boolean>
+  onSetContextWindow: (id: string, value: number | null) => Promise<boolean>
   view: ModelViewState
 }) {
-  const { all, entries, now, query, setQuery, filter, setFilter, sortMode, setSortMode, batchUndo, setBatchUndo } = view
+  const { all, entries, counts, now, query, setQuery, filters, setFilters, sortMode, setSortMode, batchUndo, setBatchUndo } = view
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
   const [selected, setSelected] = useState<string>()
+  const [detailTab, setDetailTab] = useState<ModelDetailTab>('overview')
+  const [budgetDirty, setBudgetDirty] = useState(false)
   const filterPopover = useDisclosurePopover(filterMenuOpen, () => { setFilterMenuOpen(false) })
   const normalized = query.trim().toLocaleLowerCase()
-  const enabledCount = enabledModels.size
-  const quickFilters = useMemo(() => [
-    ['all', 'filterAll', all.length],
-    ['enabled', 'filterEnabled', enabledCount],
-    ['disabled', 'filterDisabled', all.length - enabledCount],
-  ] as const, [all.length, enabledCount])
-  const extraFilters = useMemo(() => [
-    ['new', 'filterNew', all.filter(entry => isNewModel(entry, now)).length],
-    ['deprecated', 'filterDeprecated', all.filter(entry => entry.deprecated).length],
-  ] as const, [all, now])
   const model = entries.find(entry => entry.id === selected) ?? entries[0]
   const listRef = useRef<HTMLDivElement | null>(null)
-  const detailsRef = useRef<HTMLElement | null>(null)
+  const detailScrollRef = useRef<HTMLDivElement | null>(null)
+  const overviewTabRef = useRef<HTMLButtonElement | null>(null)
+  const budgetTabRef = useRef<HTMLButtonElement | null>(null)
   const selectedModelId = model?.id
   useEffect(() => {
     if (listRef.current && listRef.current.scrollTop > 0) {
       listRef.current.scrollTop = 0
     }
-  }, [filter, sortMode, normalized])
+  }, [filters, sortMode, normalized])
   useEffect(() => {
-    if (detailsRef.current && detailsRef.current.scrollTop > 0) {
-      detailsRef.current.scrollTop = 0
+    if (detailScrollRef.current && detailScrollRef.current.scrollTop > 0) {
+      detailScrollRef.current.scrollTop = 0
     }
-  }, [selectedModelId])
+  }, [selectedModelId, detailTab])
+  useEffect(() => { setBudgetDirty(false) }, [selectedModelId])
   const visibilityDisabled = disabled || visibilitySaving
+  const isCustomized = (entry: GoModel): boolean => isModelCustomized(entry, contextWindows, modelDefaultEffort)
   const badges = (entry: GoModel) => <>
     {entry.configurationMissing ? <Tag tone="warning">{t('configurationMissing')}</Tag> : null}
+    {isCustomized(entry) ? <Tag tone="neutral">{t('overridden')}</Tag> : null}
     {isNewModel(entry, now) ? <span className={css.newBadge} title={t('newHint')}>{t('newBadge')}</span> : null}
     {entry.deprecated ? <Tag tone="warning">{t('deprecatedBadge')}</Tag> : null}
   </>
-  const isExtraFilter = filter === 'new' || filter === 'deprecated'
-  const extraFilterLabel = filter === 'new' ? t('filterNew')
-    : filter === 'deprecated' ? t('filterDeprecated') : undefined
+  const activeAttributes = MODEL_ATTRIBUTE_FILTERS.filter(attribute => filters.attributes.has(attribute))
+  const activeAttributeLabels = activeAttributes.map(attribute => t(ATTRIBUTE_LABEL_KEYS[attribute]))
   const activeSortShort = sortMode === 'default' ? undefined : t(`modelSortShort_${sortMode}`)
-  const filterSortActive = isExtraFilter || sortMode !== 'default'
+  const filterSortActive = activeAttributes.length > 0 || sortMode !== 'default'
+  const filterSummary = activeAttributes.length === 0 ? undefined
+    : activeAttributes.length === 1 ? activeAttributeLabels[0]
+      : `${activeAttributeLabels[0]} +${activeAttributes.length - 1}`
+  const fullFilterSortSummary = [...activeAttributeLabels, activeSortShort].filter(Boolean).join(' · ')
   const filterSortText = filterSortActive
-    ? [extraFilterLabel, activeSortShort].filter(Boolean).join(' · ')
+    ? [filterSummary, activeSortShort].filter(Boolean).join(' · ')
     : t('modelsFilterSortBtn')
+  const filterSortLabel = filterSortActive
+    ? `${t('modelsFilterSortLabel')}: ${fullFilterSortSummary}`
+    : t('modelsFilterSortLabel')
+  const detailBudgetCustomized = Boolean(model && hasModelBudgetOverride(model.id, contextWindows))
+  const budgetTabFlag = budgetDirty ? t('modelBudgetUnsaved') : detailBudgetCustomized ? t('overridden') : undefined
+  const toggleAttribute = (attribute: ModelAttributeFilter): void => {
+    setFilters(current => {
+      const attributes = new Set(current.attributes)
+      if (attributes.has(attribute)) attributes.delete(attribute)
+      else attributes.add(attribute)
+      return { ...current, attributes }
+    })
+  }
   const sortOptions: readonly [ModelSortMode, keyof typeof en][] = [['default', 'modelSortDefault'], ['multiplier', 'modelSortMultiplier'], ['context', 'modelSortContext'], ['release', 'modelSortRelease']]
+  const onDetailTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    let next: ModelDetailTab | undefined
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = detailTab === 'overview' ? 'budget' : 'overview'
+    else if (event.key === 'Home') next = 'overview'
+    else if (event.key === 'End') next = 'budget'
+    if (next === undefined) return
+    event.preventDefault()
+    setDetailTab(next)
+    const target = next === 'overview' ? overviewTabRef.current : budgetTabRef.current
+    target?.focus()
+  }
   return (
     <div className={css.limitsEditor}>
       <div className={css.modelSearchRow}>
@@ -151,25 +179,31 @@ export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySavi
         <input id="openkodo-model-filter" className={shared.input} type="search" autoComplete="off"
           placeholder={t('limitsFilterPlaceholder')} value={query} onChange={event => { setQuery(event.target.value) }} />
         <div className={css.modelQuickFilters} role="group" aria-label={t('filterLabel')}>
-          {quickFilters.map(([key, label, count]) => <button key={key} type="button" className={css.modelQuickFilter}
-            aria-pressed={filter === key} onClick={() => { setFilter(key) }}>{t(label)} <span>{count}</span></button>)}
+          {VISIBILITY_FILTERS.map(key => <button key={key} type="button" className={css.modelQuickFilter}
+            aria-pressed={filters.visibility === key}
+            onClick={() => { setFilters(current => current.visibility === key ? current : { ...current, visibility: key }) }}>
+            {t(VISIBILITY_LABEL_KEYS[key])} <span>{counts.visibility[key]}</span>
+          </button>)}
         </div>
         <div ref={filterPopover.wrapRef} className={css.popoverWrap}>
           <button ref={filterPopover.triggerRef} type="button" className={css.modelPopoverTrigger}
             data-active={filterSortActive ? 'true' : undefined}
             aria-expanded={filterMenuOpen} aria-controls="openkodo-model-filter-menu"
-            aria-label={t('modelsFilterSortLabel')}
+            aria-label={filterSortLabel}
+            title={fullFilterSortSummary || t('modelsFilterSortBtn')}
             onClick={() => { setFilterMenuOpen(open => !open) }}>
             <span>{filterSortText}</span>
             <ChevronDown className={filterMenuOpen ? css.popoverChevronOpen : css.popoverChevron} />
           </button>
           {filterMenuOpen ? <div id="openkodo-model-filter-menu" className={css.modelPopover} role="group" aria-label={t('modelsFilterSortLabel')}>
             <div className={css.popoverSectionTitle}>{t('modelsMoreFiltersHeading')}</div>
-            {extraFilters.map(([key, label, count]) => <button key={key} type="button" className={css.popoverItem}
-              aria-pressed={filter === key}
-              onClick={() => { setFilter(filter === key ? 'all' : key); setFilterMenuOpen(false) }}>
-              <span>{t(label)}</span>
-              <span className={css.popoverCount}>{count}</span>
+            {MODEL_ATTRIBUTE_FILTERS.map(attribute => <button key={attribute} type="button" className={css.popoverItem}
+              aria-pressed={filters.attributes.has(attribute)}
+              aria-label={`${t(ATTRIBUTE_LABEL_KEYS[attribute])} ${counts.attributes[attribute]}`}
+              title={attribute === 'customized' ? t('filterCustomizedHint') : undefined}
+              onClick={() => { toggleAttribute(attribute) }}>
+              <span>{t(ATTRIBUTE_LABEL_KEYS[attribute])}</span>
+              <span className={css.popoverCount}>{counts.attributes[attribute]}</span>
             </button>)}
             <hr className={css.popoverDivider} />
             <div className={css.popoverSectionTitle}>{t('modelSortLabel')}</div>
@@ -182,7 +216,7 @@ export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySavi
             {filterSortActive ? <>
               <hr className={css.popoverDivider} />
               <button type="button" className={css.popoverResetBtn}
-                onClick={() => { setFilter('all'); setSortMode('default'); setFilterMenuOpen(false) }}>
+                onClick={() => { setFilters(emptyModelFilters()); setSortMode('default'); setFilterMenuOpen(false) }}>
                 {t('modelsResetFilterSort')}
               </button>
             </> : null}
@@ -205,8 +239,9 @@ export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySavi
           <div ref={listRef} className={css.modelList} role="group" aria-label={t('modelsLabel')}>
             {entries.map(entry => {
               const multiplierBadge = resolveModelMultiplierBadge({ model: entry, t, locale, nowMs: now })
-              const hasBadges = Boolean(entry.configurationMissing || isNewModel(entry, now) || entry.deprecated)
-              const hasRowMeta = Boolean(multiplierBadge || hasBadges)
+              const configuredEffort = modelDefaultEffortOf(entry, { modelDefaultEffort })
+              const hasBadges = Boolean(entry.configurationMissing || isNewModel(entry, now) || entry.deprecated || isCustomized(entry))
+              const hasRowMeta = Boolean(multiplierBadge || configuredEffort || hasBadges)
               return <div key={entry.id}
                 className={entry.id === model.id ? `${css.modelRow} ${css.modelRowSelected}` : css.modelRow}>
                 <button type="button" className={css.modelChoice}
@@ -216,6 +251,8 @@ export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySavi
                     {multiplierBadge ? <Tooltip label={multiplierBadge.lines.join('\n')} side="left" maxWidth={280}>
                       <span className={css.modelMultiplier} data-tone={multiplierBadge.tone}>{multiplierBadge.text}</span>
                     </Tooltip> : null}
+                    {configuredEffort ? <span className={css.modelEffortBadge}
+                      title={t('modelDefaultEffortBadgeTitle', { effort: configuredEffort })}>{configuredEffort}</span> : null}
                     {hasBadges ? badges(entry) : null}
                   </span></> : null}
                 </button>
@@ -225,26 +262,75 @@ export function ModelEditor({ enabledModels, t, locale, disabled, visibilitySavi
               </div>
             })}
           </div>
-          <section ref={detailsRef} className={css.modelDetails} aria-label={t('modelDetails')}>
-            <div className={css.modelHeading}>
-              <h3>{model.name ?? model.id}</h3>
-              {badges(model)}
+          <section className={css.modelDetails} aria-label={t('modelDetails')}>
+            <div className={css.modelDetailHeader}>
+              <div className={css.modelHeading}>
+                <h3>{model.name ?? model.id}</h3>
+                {badges(model)}
+              </div>
+              <div className={css.modelMeta}>
+                <code className={css.limitsModelId} translate="no">{model.id}</code>
+                <span className={css.modelStatus} data-on={enabledModels.has(model) ? 'true' : 'false'}>
+                  <span className={css.modelStatusDot} aria-hidden="true" />
+                  {enabledModels.has(model) ? t('modelStatusEnabled') : t('modelStatusDisabled')}
+                </span>
+                {model.releaseDate
+                  ? <span className={css.releaseDate} title={t('releaseSource', { date: model.releaseDate })}>{model.releaseDate}</span>
+                  : null}
+              </div>
             </div>
-            <div className={css.modelMeta}>
-              <code className={css.limitsModelId} translate="no">{model.id}</code>
-              {model.releaseDate
-                ? <span className={css.releaseDate} title={t('releaseSource', { date: model.releaseDate })}>{model.releaseDate}</span>
-                : null}
-            </div>
-            {model.configurationMissing ? <p className={shared.hint}>{t('configurationMissingHint')}</p> : <>
-              {model.deprecated ? <p className={shared.hint}>{t('deprecatedHint')}</p> : null}
-              <ModelDetails model={model} t={t} locale={locale} now={now} />
-            </>}
+            {model.configurationMissing
+              ? <div ref={detailScrollRef} className={css.modelDetailScroll} data-model-detail-scroll>
+                <p className={shared.hint}>{t('configurationMissingHint')}</p>
+              </div>
+              : <>
+                <div className={css.modelDetailTabs} role="tablist" aria-label={t('modelDetailsTabsLabel')}>
+                  <button ref={overviewTabRef} type="button" role="tab" id="openkodo-model-overview-tab" className={css.modelDetailTab}
+                    aria-selected={detailTab === 'overview'} aria-controls="openkodo-model-overview-panel"
+                    aria-label={t('modelTabOverviewLabel')} tabIndex={detailTab === 'overview' ? 0 : -1}
+                    onKeyDown={onDetailTabKeyDown}
+                    onClick={() => { setDetailTab('overview') }}>{t('modelTabOverview')}</button>
+                  <button ref={budgetTabRef} type="button" role="tab" id="openkodo-model-budget-tab" className={css.modelDetailTab}
+                    aria-selected={detailTab === 'budget'} aria-controls="openkodo-model-budget-panel"
+                    aria-label={t('modelTabBudgetLabel')} tabIndex={detailTab === 'budget' ? 0 : -1}
+                    aria-describedby={budgetTabFlag ? 'openkodo-model-budget-status' : undefined}
+                    onKeyDown={onDetailTabKeyDown}
+                    onClick={() => { setDetailTab('budget') }}>
+                    {t('modelTabBudget')}
+                    {budgetTabFlag ? <span id="openkodo-model-budget-status" className={css.modelTabFlag} data-state={budgetDirty ? 'dirty' : 'custom'}>{budgetTabFlag}</span> : null}
+                  </button>
+                </div>
+                <div ref={detailScrollRef} className={css.modelDetailScroll} data-model-detail-scroll>
+                  <div id="openkodo-model-overview-panel" role="tabpanel" className={css.modelTabPanel}
+                    aria-labelledby="openkodo-model-overview-tab" hidden={detailTab !== 'overview'}>
+                    {model.deprecated ? <p className={shared.hint}>{t('deprecatedHint')}</p> : null}
+                    <ModelDetails
+                      model={model}
+                      t={t}
+                      locale={locale}
+                      now={now}
+                      defaultEffort={modelDefaultEffortOf(model, { modelDefaultEffort })}
+                      effortDisabled={visibilityDisabled || budgetBusy}
+                      onDefaultEffort={effort => onModelDefaultEffort(model.id, effort)}
+                    />
+                    <ModelBudgetSummary model={model} contextWindow={ownEntry(contextWindows, model.id)}
+                      overridden={detailBudgetCustomized} dirty={budgetDirty} onEdit={() => { setDetailTab('budget') }} t={t} locale={locale} />
+                  </div>
+                  <div id="openkodo-model-budget-panel" role="tabpanel" className={css.modelTabPanel}
+                    aria-labelledby="openkodo-model-budget-tab" hidden={detailTab !== 'budget'}>
+                    <ModelBudget key={model.id} model={model} contextWindow={ownEntry(contextWindows, model.id)}
+                      disabled={disabled} busy={budgetBusy}
+                      onSetContextWindow={value => onSetContextWindow(model.id, value)}
+                      onDirtyChange={setBudgetDirty} t={t} locale={locale} />
+                  </div>
+                </div>
+              </>}
           </section>
         </div>
-      ) : all.length > 0 ? <p className={shared.hint}>{t('limitsNoMatches', { query })}</p> : null}
+      ) : all.length > 0 ? <p className={shared.hint}>{normalized ? t('limitsNoMatches', { query: query.trim() }) : t('limitsNoFilterMatches')}</p> : null}
       <div className={css.limitsFoot}>
         <span className={css.limitsFootNote}>{t('visibilityHint')}</span>
+        <span className={css.limitsFootNote}>{t('modelsBudgetFootHint')}</span>
       </div>
     </div>
   )

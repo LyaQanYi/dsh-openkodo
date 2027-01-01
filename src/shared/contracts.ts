@@ -183,6 +183,9 @@ export interface OpenKodoConfig {
   knownModelIds?: string[]
   deferredModelIds?: string[]
   modelVisibility?: Record<string, boolean>
+  modelDefaultEffort?: Record<string, string>
+  /** Per-model effective context window overrides. Missing entries inherit the catalog value. */
+  modelContextWindows?: Record<string, number>
   apiKeyEnv: string
   accounts: GoAccount[]
   baseURL: string

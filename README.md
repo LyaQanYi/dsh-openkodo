@@ -34,8 +34,8 @@
 构建离线包后安装仓库根目录的安装包：
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.4.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.4.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.5.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.5.0.tgz
 ```
 
 同一个安装包在 DSH 0.3.x 与 0.4.x（含 0.4.1-alpha.1）上都能加载：客户端关联服务键写成点号形式，DSH 0.3 的 Cordis 4.2.1 只认点号，DSH 0.4 的 Cordis 4.2.2 / 4.3 会把点号规范化，两代都成立；宿主注册优先使用 Cordis 4.3.1 起的 `ctx.use()`，旧版回退到 `ctx.plugin()`。
@@ -47,7 +47,7 @@ dsh plugin --profile headless add ./dsh-openkodo-0.4.0.tgz
 ## 功能与语义
 
 - **套餐窗口**：通过 `GET /api/plugin/usage` 展示服务返回的 5 小时、7 天和套餐百分比及重置时间。没有套餐窗口的 Wallet 账号显示为“无套餐窗口”，不会用 0% 冒充额度。`credits_*` 字段不当作美元余额；达到 100% 也不代表服务一定停止（可能由 Wallet 接续），路由只服从实际 API 错误。
-- **模型**：上下文、最大输出、输入模态、思考档位来自账号的模型描述符；公开目录只做价格与类别补充。目录不可用时保留内存中的上次快照并等待重试；不内置可能过期的价格表。
+- **模型**：上下文、最大输出、输入模态、思考档位来自账号的模型描述符；公开目录只做价格与类别补充。目录不可用时保留内存中的上次快照并等待重试；不内置可能过期的价格表。模型页支持按启用状态、新模型、弃用和已自定义组合筛选与排序；可为单个模型设置默认思考强度和自定义有效上下文窗口（只收紧 DSH 本地上下文计量与自动压缩基准，不改变上游模型真实能力）。
 - **模型价格**：在公开目录提供价格时显示每百万 token 的输入、输出、缓存读写标价，以及非高峰/高上下文档说明。会话下方的费用是目录价估算，不是账单；权威套餐用量看百分比。
 - **协议**：推理统一使用 `https://api.openkodo.ai/v1` 上的 OpenAI-compatible Chat Completions、流式 SSE、工具调用与图片输入。思考档位按模型声明的 `reasoning_efforts` 发送，包括 DeepSeek 的 `none`。不使用 WebSocket，也不在 Responses/Anthropic 协议间自动切换。
 - **多账号**：账号池按明确配置的 Key 做会话亲和和同进程负载均衡；在尚无输出、工具调用或正用量的前提下，限流、额度或凭证拒绝可切到另一启用账号。OpenKodo 的并发/窗口上限通常属于账号而非单把 Key，同一账号的多把 Key 不会增加额度。已收到部分输出、正用量或不确定是否执行时不自动重放。

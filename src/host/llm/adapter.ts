@@ -6,6 +6,9 @@ import {
   accountsOf,
   assertProxyURL,
   defaultGoRetryPolicy,
+  effectiveContextWindow,
+  modelDefaultEffortOf,
+  ownEntry,
 } from '../../shared/contracts.ts'
 import { nextCatalogMultiplierTransitionMs, resolveModelCatalogBadge, type CatalogBadge, type PriceMultiplier } from '../../shared/pricing.ts'
 import { observe, OpenKodoRequestExecutor, type OpenKodoRequestExecutorOptions } from './request.ts'
@@ -68,6 +71,8 @@ interface OpenKodoAdapterOptions extends OpenKodoRequestExecutorOptions {
 interface OpenKodoModelSnapshot {
   config: OpenKodoConfig
   model: DirectoryModel
+  /** Catalog window tightened by the per-model override for DSH metadata and compaction. */
+  contextWindow: number
 }
 
 interface OpenKodoDispatchSnapshot extends OpenKodoModelSnapshot {
@@ -208,7 +213,7 @@ export class OpenKodoAdapter extends LlmAdapter {
     signal?: AbortSignal,
   ): Promise<LlmResolvedModelInfo> {
     const snapshot = await this.modelSnapshot(model, signal)
-    return this.modelInfo(snapshot.model)
+    return this.modelInfo(snapshot)
   }
 
   private async modelSnapshot(model: string, signal?: AbortSignal,
@@ -235,7 +240,10 @@ export class OpenKodoAdapter extends LlmAdapter {
     if (resolved === undefined) {
       throw new LlmError(`openkodo has no model "${model}"`, 'UNKNOWN_MODEL')
     }
-    return { config, model: resolved }
+    return {
+      config, model: resolved,
+      contextWindow: effectiveContextWindow(resolved.contextWindow, ownEntry(config.modelContextWindows, model)) ?? resolved.contextWindow,
+    }
   }
 
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<{
@@ -245,20 +253,27 @@ export class OpenKodoAdapter extends LlmAdapter {
     assertGoProvider(provider)
     const snapshot = await this.modelSnapshot(model, signal)
     return {
-      model: this.modelInfo(snapshot.model),
+      model: this.modelInfo(snapshot),
       stream: options => this.dispatch(options, snapshot),
     }
   }
 
-  private modelInfo(model: DirectoryModel): LlmResolvedModelInfo {
+  private modelInfo(snapshot: OpenKodoModelSnapshot): LlmResolvedModelInfo {
+    const { model, config } = snapshot
     const efforts = model.efforts.map(id => ({ id: ReasoningEffortId(id), name: id }))
+    const defaultEffort = modelDefaultEffortOf(model, config)
     return {
       provider: PROVIDER_ID,
       id: model.id,
       name: model.name,
       inputModalities: [...model.input],
-      context: { contextWindow: model.contextWindow },
-      ...efforts.length ? { reasoning: { efforts } } : {},
+      context: { contextWindow: snapshot.contextWindow },
+      ...efforts.length ? {
+        reasoning: {
+          efforts,
+          ...defaultEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(defaultEffort) },
+        },
+      } : {},
     }
   }
 

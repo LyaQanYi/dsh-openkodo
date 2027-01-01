@@ -268,7 +268,7 @@ describe('model split-pane scroll contract', () => {
     expect(stackedMatch![1]).toMatch(/grid-template-rows:\s*auto/)
   })
 
-  it('fills the models page viewport through a shrinkable flex chain while the page itself stays fixed', () => {
+  it('keeps the models page scrollable below the split-pane minimum', () => {
     const pageSource = readFileSync(new URL('../../src/client/pages/Page.tsx', import.meta.url), 'utf8')
     expect(pageSource).toContain('data-page-tab={tab}')
     expect(allRuleBodies(pageCss, ".root[data-page-tab='models'] .scroller")).toMatch(/display:\s*flex/)
@@ -279,15 +279,17 @@ describe('model split-pane scroll contract', () => {
       const body = allRuleBodies(pageCss, `.root[data-page-tab='models'] .${selector}`)
       expect(body, `${selector} must be shrinkable`).toMatch(/min-height:\s*0/)
     }
-    for (const selector of ['.cardModelsPage', '.cardModelsPage > .modelsBody', '.cardModelsPage .modelPanel', '.cardModelsPage .limitsEditor']) {
+    for (const selector of ['.cardModelsPage', '.cardModelsPage > .modelsBody', '.cardModelsPage .modelPanel']) {
       const body = allRuleBodies(modelsCss, selector)
-      expect(body, `${selector} must join the models viewport chain`).toMatch(/flex:\s*1 1 auto/)
-      expect(body, `${selector} must be shrinkable`).toMatch(/min-height:\s*0/)
+      expect(body, `${selector} must grow from its content on the page`).toMatch(/flex:\s*1 0 auto/)
     }
+    expect(allRuleBodies(modelsCss, '.limitsEditor')).toMatch(/flex:\s*1 0 auto/)
+    expect(allRuleBodies(modelsCss, '.cardModelsPage .modelLayout')).toMatch(/min-height:\s*144px/)
+    expect(modelsCss).toMatch(/@media\s*\(height > 480px\)\s*\{\s*@container\s*\(width > 440px\)\s*\{\s*\.cardModelsPage \.modelLayout\s*\{\s*contain:\s*size/)
   })
 
   it('keeps both model panes scrollable with parent scroll chaining and contained outer scrollers', () => {
-    for (const selector of ['.modelList', '.modelDetails']) {
+    for (const selector of ['.modelList', '.modelDetailScroll']) {
       const body = allRuleBodies(modelsCss, selector)
       expect(body, `${selector} must scroll vertically`).toMatch(/overflow-y:\s*auto/)
       expect(body, `${selector} must allow shrinking to its grid track`).toMatch(/min-height:\s*0/)

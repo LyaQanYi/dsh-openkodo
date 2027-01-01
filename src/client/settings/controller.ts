@@ -58,8 +58,12 @@ export interface OpenKodoSectionState extends FormShell, Record<TextField, Field
   knownModelIds: readonly string[]
   deferredModelIds: readonly string[]
   modelVisibility: Readonly<Record<string, boolean>>
+  modelDefaultEffort: Readonly<Record<string, string>>
+  modelContextWindows: Readonly<Record<string, number>>
+  modelBudgetSaving: boolean
   pickerSaving: boolean
   pickerFailed: boolean
+  effortFailed: boolean
   enabledFailed: boolean
   models: OpenKodoModels
   retryInitialDelayMs: number
@@ -72,6 +76,8 @@ export interface OpenKodoSectionFace extends FormActions, GoAccountsActions {
   setSidebarEntry(next: boolean): void
   setAutoEnableNewModels(next: boolean): void
   setModelEnabled(id: string | readonly string[], next: boolean): Promise<boolean>
+  setModelDefaultEffort(id: string, effort: string | undefined): Promise<boolean>
+  setModelContextWindow(id: string, value: number | null): Promise<boolean>
 }
 
 export class OpenKodoSectionController {
@@ -82,8 +88,10 @@ export class OpenKodoSectionController {
   private failed = false
   private pickerSaving = false
   private pickerFailed = false
+  private effortFailed = false
   private enabledFailed = false
   private sidebarEntryFailed = false
+  private modelBudgetSaving = false
   private writeFailed: ImmediateTextField | undefined
   private immediateSaving = 0
   private face: OpenKodoSectionFace | undefined
@@ -120,7 +128,7 @@ export class OpenKodoSectionController {
   }
 
   private publish(): void { if (!this.disposed && !this.syncing) this.store.set(this.projection()) }
-  private blocked(): boolean { return this.saving || this.pickerSaving }
+  private blocked(): boolean { return this.saving || this.pickerSaving || this.modelBudgetSaving }
   private projection(): OpenKodoSectionState {
     const snapshot = this.scope.getSnapshot()
     const plan = planDraft(snapshot, this.drafts)
@@ -138,6 +146,9 @@ export class OpenKodoSectionController {
       knownModelIds: snapshot.value?.knownModelIds ?? [],
       deferredModelIds: snapshot.value?.deferredModelIds ?? [],
       modelVisibility: snapshot.value?.modelVisibility ?? {}, pickerSaving: this.pickerSaving, pickerFailed: this.pickerFailed,
+      modelDefaultEffort: snapshot.value?.modelDefaultEffort ?? {}, effortFailed: this.effortFailed,
+      modelContextWindows: snapshot.value?.modelContextWindows ?? {},
+      modelBudgetSaving: this.modelBudgetSaving,
       enabledFailed: this.enabledFailed,
       models: this.services.catalog.getSnapshot(),
     }
@@ -242,25 +253,65 @@ export class OpenKodoSectionController {
     return this.writePickerSetting('modelVisibility', () => this.scope.mutate(ops, revision))
   }
 
+  async setModelDefaultEffort(id: string, effort: string | undefined): Promise<boolean> {
+    if (!id) return false
+    const trimmed = effort?.trim() || undefined
+    const models = this.services.catalog.getSnapshot()
+    if (models.status === 'ready') {
+      const entry = models.entries.find(model => model.id === id)
+      if (!entry || entry.configurationMissing) return false
+      if (trimmed !== undefined && !entry.efforts?.includes(trimmed)) return false
+    }
+    const { revision, base } = this.scope.getSnapshot()
+    if (revision === undefined) return false
+    const baseMap = (base as OpenKodoSettings | undefined)?.modelDefaultEffort
+    const hasBaseEffort = Boolean(baseMap && Object.hasOwn(baseMap, id) && baseMap[id]?.trim())
+    const op = trimmed !== undefined
+      ? { op: 'set' as const, path: ['modelDefaultEffort', id], value: trimmed }
+      : hasBaseEffort
+        ? { op: 'set' as const, path: ['modelDefaultEffort', id], value: '' }
+        : { op: 'unset' as const, path: ['modelDefaultEffort', id] }
+    return this.writePickerSetting('modelDefaultEffort', () => this.scope.mutate([op], revision))
+  }
+
+  async setModelContextWindow(id: string, value: number | null): Promise<boolean> {
+    const { value: settings, revision, writable } = this.scope.getSnapshot()
+    if (this.disposed || !writable || !settings || revision === undefined || this.blocked() || this.accounts.busy) return false
+    if (id.length === 0) return false
+    if (value !== null && (!Number.isSafeInteger(value) || value <= 0)) return false
+    const op = value === null
+      ? { op: 'unset' as const, path: ['modelContextWindows', id] }
+      : { op: 'set' as const, path: ['modelContextWindows', id], value }
+    this.modelBudgetSaving = true
+    this.publish()
+    try {
+      return await this.scope.mutate([op], revision)
+    } catch { return false }
+    finally { this.modelBudgetSaving = false; this.publish() }
+  }
+
   private async writePickerSetting(
-    field: 'enabled' | 'sidebarEntry' | 'modelVisibility', write: () => Promise<boolean>,
+    field: 'enabled' | 'sidebarEntry' | 'modelVisibility' | 'modelDefaultEffort', write: () => Promise<boolean>,
   ): Promise<boolean> {
     const { writable } = this.scope.getSnapshot()
     if (this.blocked() || this.accounts.busy || !writable) return false
     this.pickerSaving = true
     if (field === 'enabled') this.enabledFailed = false
     else if (field === 'sidebarEntry') this.sidebarEntryFailed = false
+    else if (field === 'modelDefaultEffort') this.effortFailed = false
     else this.pickerFailed = false
     this.publish()
     try {
       const accepted = await write()
       if (field === 'enabled') this.enabledFailed = !accepted
       else if (field === 'sidebarEntry') this.sidebarEntryFailed = !accepted
+      else if (field === 'modelDefaultEffort') this.effortFailed = !accepted
       else this.pickerFailed = !accepted
       return accepted
     } catch {
       if (field === 'enabled') this.enabledFailed = true
       else if (field === 'sidebarEntry') this.sidebarEntryFailed = true
+      else if (field === 'modelDefaultEffort') this.effortFailed = true
       else this.pickerFailed = true
       return false
     } finally { this.pickerSaving = false; this.publish() }
@@ -274,6 +325,8 @@ export class OpenKodoSectionController {
       setSidebarEntry: next => { void this.setSidebarEntry(next) },
       setAutoEnableNewModels: next => { void this.setAutoEnableNewModels(next) },
       setModelEnabled: (id, next) => this.setModelEnabled(id, next),
+      setModelDefaultEffort: (id, effort) => this.setModelDefaultEffort(id, effort),
+      setModelContextWindow: (id, value) => this.setModelContextWindow(id, value),
       edit: (field, text) => this.edit(field, text),
       resetField: field => this.resetField(field), save: () => { void this.save() },
       discard: () => { this.drafts.clear(); this.failed = false; this.publish() },
