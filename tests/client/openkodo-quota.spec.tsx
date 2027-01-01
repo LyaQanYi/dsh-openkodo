@@ -20,9 +20,9 @@ describe('OpenKodo quota surfaces', () => {
   })
   it('renders reported 5-hour and plan windows and tolerates a missing weekly window', () => {
     const usage = decode({ api_version: 1, plan: 'Pro', window_5h_used_pct: 16.8, plan_used_pct: 26.6, resets_5h_at: '2026-12-18T16:00:00Z', period_end: '2026-12-30T10:00:00Z' })
-    render(<UsageDetails usage={usage} t={t} getLocale={() => 'en'} />)
-    expect(screen.getByText('16.8%')).toBeTruthy()
-    expect(screen.getByText('26.6%')).toBeTruthy()
+    const { container } = render(<UsageDetails usage={usage} t={t} getLocale={() => 'en'} />)
+    expect(container.textContent).toContain('16.8')
+    expect(container.textContent).toContain('26.6')
     expect(screen.getAllByRole('progressbar')).toHaveLength(2)
   })
   it('renders a badge trigger with one available window and a dash for the absent one', () => {

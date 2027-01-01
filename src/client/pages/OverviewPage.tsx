@@ -4,6 +4,7 @@ import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isModelEnabled, USAGE_WINDOWS, type GoUsage, type UsageWindow } from '../../shared/contracts.ts'
 import { quotaLevel, resetCountdown, useUsageRevision, useUsageSnapshot } from '../usage/usage-shared.tsx'
 import { formatDateTime } from '../format.ts'
+import { AccountSelect } from '../AccountSelect.tsx'
 import { poolSummary } from '../settings/pool-summary.ts'
 import type { PageViewProps } from './types.ts'
 
@@ -20,7 +21,7 @@ function Kpi({ label, value, foot, title }: {
   </div>
 }
 
-function available(window: UsageWindow): boolean { return window.status === 'ok' }
+function available(window: UsageWindow): boolean { return window.status !== 'unavailable' }
 
 export function OverviewPage({ state, actions, locale, go }: PageViewProps): ReactNode {
   const t = actions.t
@@ -63,18 +64,22 @@ export function OverviewPage({ state, actions, locale, go }: PageViewProps): Rea
         <div className={css.cardHead}>
           <h2 className={css.cardTitle}>{t('poolPreview')}</h2>
           <div className={css.cardHeadActions}>
-            {accounts.length > 1 ? <select className={css.accountSelect}
-              aria-label={t('poolPreview')}
+            {accounts.length > 1 ? <AccountSelect
+              size="sm"
+              accounts={accounts}
               value={accountRef}
-              onChange={event => setPreview(event.target.value)}>
-              {accounts.map(entry => <option key={entry.id} value={entry.apiKeyEnv}>
-                {entry.name || t('accountDefault')}
-              </option>)}
-            </select> : null}
+              onChange={setPreview}
+              label={t('analyticsAccountShort')}
+              ariaLabel={t('poolPreview')}
+              defaultName={t('accountDefault')}
+              disabledLabel={t('poolOff')}
+            /> : null}
             <Button variant="outline" size="sm" onClick={() => { go('accounts') }}>{t('overviewManageAccounts')}</Button>
           </div>
         </div>
-        {active === undefined ? <div className={css.onboard} data-overview-onboarding="">
+        {accounts.length > 0 && !state.accounts.activeRef && !active
+          ? <p className={css.note}>{t('singleMissing')}</p>
+          : active === undefined ? <div className={css.onboard} data-overview-onboarding="">
           <h3 className={css.onboardTitle}>{t('overviewOnboardTitle')}</h3>
           <p className={css.onboardSub}>{t('overviewOnboardSub')}</p>
           <ol className={css.onboardSteps}>
@@ -100,7 +105,7 @@ export function OverviewPage({ state, actions, locale, go }: PageViewProps): Rea
             : <div className={css.quotas}>
               {windows.map(window => {
                 const item = usage[window]
-                if (item.status !== 'ok') return null
+                if (item.status === 'unavailable') return null
                 const level = quotaLevel(item)
                 const percent = Math.min(100, item.percent)
                 return <div key={window}>
@@ -156,10 +161,6 @@ export function OverviewPage({ state, actions, locale, go }: PageViewProps): Rea
           <div className={css.statRow}>
             <span className={css.statLabel}>{t('overviewWorkspaceModels')}</span>
             <span className={css.statValue}>{modelEntries ? t('overviewWorkspaceModelsCount', { enabled: enabledModels, total: modelEntries.length }) : t('aboutNa')}</span>
-          </div>
-          <div className={css.statRow}>
-            <span className={css.statLabel}>{t('overviewWorkspaceTheme')}</span>
-            <span className={css.statValue}>{t(`appearanceTheme_${state.appliedAppearanceTheme}`)}</span>
           </div>
           <div className={css.cardActions}>
             <Button variant="outline" size="sm" onClick={() => { go('models') }}>{t('tabModels')}</Button>

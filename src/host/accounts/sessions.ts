@@ -1,6 +1,6 @@
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  enabledAccounts, previewRefOf, type AccountCommand, type GoAccount, type GoAccountSwitch, type GoSessionAccount,
+  accountModeOf, enabledAccounts, previewRefOf, type AccountCommand, type GoAccount, type GoAccountSwitch, type GoSessionAccount,
   type OpenKodoConfig, type SettingsWriteResult,
 } from '../../shared/contracts.ts'
 import type { SessionAffinity } from './affinity.ts'
@@ -31,7 +31,8 @@ interface SessionSelection extends GoSessionRoute {
 }
 
 function accountIdentity(config: OpenKodoConfig): string {
-  return JSON.stringify([config.enabled, config.apiKeyEnv, config.accounts, config.baseURL, config.proxyURL, config.transport])
+  return JSON.stringify([config.enabled, config.accountMode, config.singleAccountId, config.apiKeyEnv,
+    config.accounts, config.baseURL, config.proxyURL, config.transport])
 }
 
 export class GoAccountManager {
@@ -82,30 +83,39 @@ export class GoAccountManager {
   capture(): number {
     const config = this.config()
     const signature = JSON.stringify([accountIdentity(config), this.credentialGeneration, this.settingsGeneration])
-    if (signature !== this.signature) {
+    const changed = signature !== this.signature
+    // Single mode bypasses the smart bindings without replacing them.
+    const single = accountModeOf(config) === 'single'
+    const enabled = changed || this.sessions.size > 0 ? config.accounts.filter(account => account.enabled !== false) : undefined
+    const refs = enabled ? new Map(enabled.map(account => [account.apiKeyEnv, account.id])) : undefined
+    if (changed) {
       this.signature = signature
       this.generation++
       this.notice = undefined
       const gateway = accountGateway(config)
-      const enabled = enabledAccounts(config)
-      const refs = new Map(enabled.map(account => [account.apiKeyEnv, account.id]))
       for (const account of config.accounts) {
         if (account.enabled === false) this.affinity?.forgetAccount(gateway, account)
       }
       const previousGateway = this.lastGateway ?? gateway
       for (const [ref, previous] of this.lastEnabled) {
-        if (refs.get(ref) !== previous.id) this.affinity?.forgetAccount(previousGateway, previous)
+        if (refs!.get(ref) !== previous.id) this.affinity?.forgetAccount(previousGateway, previous)
       }
       this.lastGateway = gateway
-      this.lastEnabled = new Map(enabled.map(account => [account.apiKeyEnv, { id: account.id, apiKeyEnv: account.apiKeyEnv }]))
-      for (const [id, selection] of [...this.sessions]) {
-        if (refs.get(selection.ref) !== selection.accountId || !this.health.canRoute(config, selection.ref)) {
-          this.evictSession(id)
-          continue
-        }
-        delete selection.notice
+      this.lastEnabled = new Map(enabled!.map(account => [account.apiKeyEnv, { id: account.id, apiKeyEnv: account.apiKeyEnv }]))
+    }
+    const evicted: string[] = []
+    for (const [id, selection] of this.sessions) {
+      if (refs!.get(selection.ref) !== selection.accountId || (!single && !this.health.canRoute(config, selection.ref))) {
+        this.evictSession(id)
+        evicted.push(id)
+        continue
       }
+      if (changed) delete selection.notice
+    }
+    if (changed) {
       for (const id of this.watchers.keys()) this.publishSession(id, config)
+    } else {
+      for (const id of evicted) this.publishSession(id, config)
     }
     return this.generation
   }
@@ -126,6 +136,7 @@ export class GoAccountManager {
 
   bindPoolSession(sessionId: string, config = this.config()): GoSessionRoute {
     this.capture()
+    if (accountModeOf(config) === 'single') return { ref: enabledAccounts(config)[0]?.apiKeyEnv, revision: 0 }
     const bound = this.sessions.get(sessionId)
     let evicted = false
     if (bound) {
@@ -150,6 +161,7 @@ export class GoAccountManager {
 
   auxiliarySession(sessionId: string, config = this.config()): GoSessionRoute {
     this.capture()
+    if (accountModeOf(config) === 'single') return { ref: enabledAccounts(config)[0]?.apiKeyEnv, revision: 0 }
     const bound = this.sessions.get(sessionId)
     if (bound && this.usableBinding(config, bound)) return { ref: bound.ref, revision: bound.revision }
     const saved = this.affinity?.restore(sessionId, accountGateway(config), config.accounts)
@@ -158,7 +170,7 @@ export class GoAccountManager {
 
   isSessionBound(sessionId: string): boolean {
     this.capture()
-    return this.sessions.has(sessionId)
+    return accountModeOf(this.config()) !== 'single' && this.sessions.has(sessionId)
   }
 
   isSessionCurrent(sessionId: string, revision: number): boolean {
@@ -179,9 +191,9 @@ export class GoAccountManager {
   private publishSession(sessionId: string, config: OpenKodoConfig): void {
     const watchers = this.watchers.get(sessionId)
     if (!watchers?.size) return
-    const { ref, notice } = this.sessionState(sessionId, config)
+    const { ref, notice, paused } = this.sessionState(sessionId, config)
     for (const watcher of [...watchers]) {
-      try { watcher({ ref, ...(notice && { notice: { ...notice } }) }) }
+      try { watcher({ ref, ...(paused && { paused }), ...(notice && { notice: { ...notice } }) }) }
       catch { this.logger.warn('llm-openkodo: could not update a session subscriber') }
     }
   }
@@ -192,6 +204,10 @@ export class GoAccountManager {
   }
 
   private sessionState(sessionId: string, config: OpenKodoConfig): GoSessionAccount & { revision: number } {
+    if (accountModeOf(config) === 'single') {
+      const ref = previewRefOf(config)
+      return { ref, revision: 0, ...(!ref && { paused: true as const }) }
+    }
     const entry = this.sessions.get(sessionId)
     const selected = entry && this.usableBinding(config, entry) ? entry : undefined
     const saved = !selected && this.affinity?.restore(sessionId, accountGateway(config), config.accounts)
@@ -210,7 +226,7 @@ export class GoAccountManager {
   selectSession(sessionId: string, ref: string): GoSessionAccount {
     const config = this.config()
     const account = config.accounts.find(account => account.apiKeyEnv === ref)
-    if (!account || !this.health.canRoute(config, ref)) {
+    if (accountModeOf(config) === 'single' || !account || !this.health.canRoute(config, ref)) {
       throw new RemoteError('gateway/bad-request', 'Unknown OpenKodo account', {})
     }
     this.capture()
@@ -231,7 +247,7 @@ export class GoAccountManager {
   settle(event: GoAccountSettlement): void {
     if (event.generation !== this.capture()) return
     const config = this.config()
-    if (accountIdentity(config) !== accountIdentity(event.config)
+    if (accountModeOf(config) === 'single' || accountIdentity(config) !== accountIdentity(event.config)
       || !this.health.canRoute(config, event.ref)
       || event.credentialVersion !== undefined && !this.health.isCurrent(event.ref, event.credentialVersion)) return
     if (event.sessionId === undefined) {
@@ -261,8 +277,8 @@ export class GoAccountManager {
 // snapshot, even if a notice was raised and cleared while it was suspended.
 export async function* sessionStream(manager: GoAccountManager, id: string, signal: AbortSignal): AsyncIterable<GoSessionAccount> {
   if (signal.aborted) return
-  const { ref, notice } = manager.sessionAccount(id)
-  let pending: GoSessionAccount | undefined = { ref, ...(notice && { notice }) }
+  const { ref, notice, paused } = manager.sessionAccount(id)
+  let pending: GoSessionAccount | undefined = { ref, ...(paused && { paused }), ...(notice && { notice }) }
   let wake: (() => void) | undefined
   const release = manager.watchSession(id, value => {
     pending = value

@@ -1,3 +1,4 @@
+import { parseModules } from '../../shared/quota-layout.ts'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import { SETTING_LIMITS, type NumericFieldLimit } from '../../shared/setting-limits.ts'
@@ -9,16 +10,18 @@ import {
   USAGE_DISPLAY_MODES,
   DEFAULT_USAGE_PILL_STYLE,
   USAGE_PILL_STYLES,
+  DEFAULT_USAGE_PANEL_STYLE,
+  USAGE_PANEL_STYLES,
   DEFAULT_USAGE_PILL_BORDER,
+  USAGE_PILL_MONTHLY_BORDER_MODES,
+  resolveUsagePillMonthlyBorder,
   DEFAULT_SHOW_MODEL_MULTIPLIER,
   DEFAULT_SHOW_SIDEBAR_QUOTA,
   DEFAULT_SHOW_COMPOSER_USAGE,
   DEFAULT_SIDEBAR_QUOTA_STYLE,
   SIDEBAR_QUOTA_STYLES,
   type UsagePillStyle,
-  DEFAULT_OPENKODO_THEME,
-  OPENKODO_THEMES,
-  type OpenKodoTheme,
+  type UsagePillMonthlyBorderMode,
   RETRY_MODES,
   DEFAULT_RETRY_INITIAL_DELAY_MS,
   DEFAULT_RETRY_MAX_RETRIES,
@@ -32,7 +35,7 @@ import {
   hasQueryOrFragment,
 } from '../../shared/contracts.ts'
 
-export const IMMEDIATE_TEXT_FIELDS = ['usageDisplay', 'usagePillStyle', 'usagePillBorder', 'appearanceTheme', 'showSidebarQuota', 'showComposerUsage', 'sidebarQuotaStyle', 'showModelMultiplier'] as const
+export const IMMEDIATE_TEXT_FIELDS = ['usageDisplay', 'usagePillStyle', 'usagePanelStyle', 'usagePillBorder', 'usagePillMonthlyBorder', 'showSidebarQuota', 'showComposerUsage', 'sidebarQuotaStyle', 'sidebarQuotaModules', 'showModelMultiplier'] as const
 
 export type ImmediateTextField = typeof IMMEDIATE_TEXT_FIELDS[number]
 
@@ -67,15 +70,17 @@ export const NUMERIC_FIELD_LIMITS: Partial<Record<TextField, NumericFieldLimit>>
   retryMaxDelayMs: { step: 'any', min: 1, max: MAX_TIMER_DELAY_MS, unit: 'ms', defaultValue: DEFAULT_RETRY_MAX_DELAY_MS },
 }
 
-function formatField(field: TextField, value: unknown): string {
+export function formatField(field: TextField, value: unknown): string {
+  if (field === 'sidebarQuotaModules') return JSON.stringify(value ?? [])
   if (field === 'usageDisplay') return typeof value === 'string' ? value : DEFAULT_USAGE_DISPLAY
   if (field === 'usagePillStyle') {
     return typeof value === 'string' && (USAGE_PILL_STYLES as readonly string[]).includes(value)
       ? value : DEFAULT_USAGE_PILL_STYLE
   }
+  if (field === 'usagePanelStyle') return USAGE_PANEL_STYLES.find(style => style === value) ?? DEFAULT_USAGE_PANEL_STYLE
   if (field === 'usagePillBorder') return String(typeof value === 'boolean' ? value : DEFAULT_USAGE_PILL_BORDER)
+  if (field === 'usagePillMonthlyBorder') return resolveUsagePillMonthlyBorder(value)
   if (field === 'showModelMultiplier') return String(typeof value === 'boolean' ? value : DEFAULT_SHOW_MODEL_MULTIPLIER)
-  if (field === 'appearanceTheme') return typeof value === 'string' ? value : DEFAULT_OPENKODO_THEME
   if (field === 'showComposerUsage') return String(typeof value === 'boolean' ? value : DEFAULT_SHOW_COMPOSER_USAGE)
   if (field === 'sidebarQuotaStyle') return SIDEBAR_QUOTA_STYLES.find(style => style === value) ?? DEFAULT_SIDEBAR_QUOTA_STYLE
   if (field === 'showSidebarQuota') return String(typeof value === 'boolean' ? value : DEFAULT_SHOW_SIDEBAR_QUOTA)
@@ -84,10 +89,18 @@ function formatField(field: TextField, value: unknown): string {
 }
 
 export function parseField(field: TextField, text: string, retryInitialDelayMs = DEFAULT_RETRY_INITIAL_DELAY_MS): FieldWrite | undefined {
+  if (field === 'sidebarQuotaModules') {
+    const value = parseModules(text)
+    return value ? { kind: 'set', value } : undefined
+  }
   if (field === 'usageDisplay') return USAGE_DISPLAY_MODES.some(mode => mode === text) ? { kind: 'set', value: text as OpenKodoConfig['usageDisplay'] } : undefined
   if (field === 'usagePillStyle') return USAGE_PILL_STYLES.some(style => style === text) ? { kind: 'set', value: text as UsagePillStyle } : undefined
+  if (field === 'usagePanelStyle') {
+    const value = USAGE_PANEL_STYLES.find(style => style === text)
+    return value ? { kind: 'set', value } : undefined
+  }
   if (field === 'usagePillBorder') return text === 'true' || text === 'false' ? { kind: 'set', value: text === 'true' } : undefined
-  if (field === 'appearanceTheme') return OPENKODO_THEMES.some(theme => theme === text) ? { kind: 'set', value: text as OpenKodoTheme } : undefined
+  if (field === 'usagePillMonthlyBorder') return USAGE_PILL_MONTHLY_BORDER_MODES.some(mode => mode === text) ? { kind: 'set', value: text as UsagePillMonthlyBorderMode } : undefined
   if (field === 'sidebarQuotaStyle') {
     const value = SIDEBAR_QUOTA_STYLES.find(style => style === text)
     return value ? { kind: 'set', value } : undefined

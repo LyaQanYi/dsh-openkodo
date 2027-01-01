@@ -1,4 +1,5 @@
 import { diagnosticURL } from './redaction.ts'
+import { MODULES } from '../shared/quota-layout.ts'
 import z from '@deepseek-ai/schemastery'
 import { installProfileMigrations, isRecord, migrateGatewayBaseURL, removeRetiredSettings } from './migrations.ts'
 import { RetryPolicySchema, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
@@ -10,14 +11,16 @@ import {
   USAGE_DISPLAY_MODES,
   DEFAULT_USAGE_PILL_STYLE,
   USAGE_PILL_STYLES,
+  DEFAULT_USAGE_PANEL_STYLE,
+  USAGE_PANEL_STYLES,
   DEFAULT_USAGE_PILL_BORDER,
+  USAGE_PILL_MONTHLY_BORDER_MODES,
+  DEFAULT_USAGE_PILL_MONTHLY_BORDER,
   DEFAULT_SHOW_MODEL_MULTIPLIER,
   DEFAULT_SHOW_SIDEBAR_QUOTA,
   DEFAULT_SHOW_COMPOSER_USAGE,
   DEFAULT_SIDEBAR_QUOTA_STYLE,
   SIDEBAR_QUOTA_STYLES,
-  DEFAULT_OPENKODO_THEME,
-  OPENKODO_THEMES,
   ACCOUNT_REF_PATTERN,
   DEFAULT_ACCOUNT_REF,
   DEFAULT_ACCOUNT,
@@ -55,12 +58,15 @@ const fields = {
   showComposerQuota: z.boolean().default(true)
     .description({ zh: '输入框旁显示额度条（当前账号的 5 小时、7 天和套餐窗口）', en: 'Keep the OpenKodo plan indicator beside the composer' } as never),
   showComposerUsage: z.boolean().default(DEFAULT_SHOW_COMPOSER_USAGE),
+  sidebarQuotaModules: z.array(z.union(MODULES.map(id => z.const(id)))).default([]),
   sidebarQuotaStyle: z.union(SIDEBAR_QUOTA_STYLES.map(style => z.const(style))).default(DEFAULT_SIDEBAR_QUOTA_STYLE),
   showModelMultiplier: z.boolean().default(DEFAULT_SHOW_MODEL_MULTIPLIER),
   usagePillStyle: z.union(USAGE_PILL_STYLES.map(style => z.const(style)))
     .default(DEFAULT_USAGE_PILL_STYLE),
+  usagePanelStyle: z.union(USAGE_PANEL_STYLES.map(style => z.const(style)))
+    .default(DEFAULT_USAGE_PANEL_STYLE),
   usagePillBorder: z.boolean().default(DEFAULT_USAGE_PILL_BORDER),
-  appearanceTheme: z.union(OPENKODO_THEMES.map(theme => z.const(theme))).default(DEFAULT_OPENKODO_THEME),
+  usagePillMonthlyBorder: z.union(USAGE_PILL_MONTHLY_BORDER_MODES.map(mode => z.const(mode))).default(DEFAULT_USAGE_PILL_MONTHLY_BORDER),
   autoEnableNewModels: z.boolean().default(true),
   knownModelIds: z.array(z.string().required()).default([]),
   deferredModelIds: z.array(z.string().required()).default([]),
@@ -68,6 +74,8 @@ const fields = {
   modelDefaultEffort: z.dict(z.string().required()).default({}),
   modelContextWindows: z.dict(z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER)).default({}),
   apiKeyEnv: z.string().role('credential-ref').pattern(ACCOUNT_REF_PATTERN).default(DEFAULT_ACCOUNT_REF),
+  accountMode: z.union([z.const('single'), z.const('smart')]),
+  singleAccountId: z.string().max(128),
   accounts: z.array(z.object({
     id: z.string().required(), name: z.string().required(),
     apiKeyEnv: z.string().role('credential-ref').pattern(ACCOUNT_REF_PATTERN).required(),
@@ -95,9 +103,9 @@ export const DEFAULT_CONFIG: Readonly<OpenKodoConfig> = PlainConfig()
 export type LiveConfig = { [K in keyof OpenKodoConfig]-?: { get(): OpenKodoConfig[K] } }
 
 const DSH_GO_HIDDEN_FIELDS = new Set<keyof typeof fields>([
-  'sidebarEntry', 'usageDisplay', 'showSidebarQuota', 'showComposerUsage', 'sidebarQuotaStyle', 'showModelMultiplier',
-  'usagePillStyle', 'usagePillBorder', 'appearanceTheme',
-  'apiKeyEnv', 'accounts', 'autoEnableNewModels', 'knownModelIds', 'deferredModelIds', 'modelVisibility',
+  'sidebarEntry', 'usageDisplay', 'showSidebarQuota', 'showComposerUsage', 'sidebarQuotaStyle', 'sidebarQuotaModules', 'showModelMultiplier',
+  'usagePillStyle', 'usagePanelStyle', 'usagePillBorder', 'usagePillMonthlyBorder',
+  'apiKeyEnv', 'accountMode', 'singleAccountId', 'accounts', 'autoEnableNewModels', 'knownModelIds', 'deferredModelIds', 'modelVisibility',
   'modelDefaultEffort', 'modelContextWindows',
   'retryPolicy',
 ])

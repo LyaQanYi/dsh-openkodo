@@ -17,7 +17,7 @@ export function removeRetiredSettings<T extends Record<string, unknown>>(raw: T)
   let clean = raw
   for (const key of [
     'autoSwitch', 'autoAssignSubagents', 'excludeDefaultFromSubagentPool',
-    'protocolOverrides', 'modelCompactionManaged', 'modelLimits',
+    'protocolOverrides', 'modelCompactionManaged', 'modelLimits', 'appearanceTheme',
     'imageCompression', 'maxImages', 'maxRequestImageBytes', 'requestImagePixelBudget', 'requestImageMaxBytes',
   ]) {
     if (!Object.hasOwn(raw, key)) continue

@@ -160,7 +160,6 @@ export function sectionStateOf(overrides: Partial<OpenKodoSectionState> = {}): O
     sidebarEntry: true,
     sidebarEntryFailed: false,
     writeFailed: undefined,
-    appliedAppearanceTheme: 'native',
     autoEnableNewModels: true,
     knownModelIds: [],
     deferredModelIds: [],
@@ -175,7 +174,9 @@ export function sectionStateOf(overrides: Partial<OpenKodoSectionState> = {}): O
     usageDisplay: field('auto'),
     usagePillStyle: field('badge'),
     usagePillBorder: field('true'),
-    appearanceTheme: field('native'),
+    usagePanelStyle: field('precision'),
+    usagePillMonthlyBorder: field('alert'),
+    sidebarQuotaModules: field('[]'),
     showSidebarQuota: field('false'),
     showComposerUsage: field('true'),
     sidebarQuotaStyle: field('segmented'),
@@ -207,6 +208,7 @@ export function accountsStateOf(
 ): GoAccountsState {
   return {
     entries,
+    mode: 'smart',
     activeRef: entries[0]?.apiKeyEnv ?? 'OPENKODO_API_KEY',
     busy: false,
     blocked: false,

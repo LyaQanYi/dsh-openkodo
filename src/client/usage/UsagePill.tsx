@@ -1,19 +1,24 @@
-import { windowTone } from '../../shared/formatters.ts'
+import { usedPercent, worstTone } from '../../shared/formatters.ts'
+import { GoRowIcon } from '../GoMark.tsx'
 import css from './UsagePill.module.css'
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import shared from './UsagePill.module.css'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import {
-  enabledAccounts,
+  accountModeOf, visibleAccounts, enabledAccounts,
   previewRefOf,
-  DEFAULT_OPENKODO_THEME,
   DEFAULT_USAGE_DISPLAY,
   PROVIDER_ID,
   DEFAULT_USAGE_PILL_STYLE,
   DEFAULT_USAGE_PILL_BORDER,
+  resolveUsagePillMonthlyBorder,
+  type UsagePillMonthlyBorderMode,
+  resolveUsagePanelStyle,
   type GoAccount,
   type GoAccountSwitch,
-  type OpenKodoTheme,
+  type UsagePanelStyle,
   type UsagePillStyle,
 } from '../../shared/contracts.ts'
 import { formatDateTime } from '../format.ts'
@@ -23,17 +28,18 @@ import {
   ChevronDown,
   panelClock,
   panelDateTime,
-  useUsageRevision,
+  RefreshIcon,
   useQuotaPolling,
   useSettingsSnapshot,
   type QuotaSurfaceSharedProps,
 } from './usage-shared.tsx'
-import { UsageTriggerContent } from './UsageTrigger.tsx'
+import { MonthlyBorder, UsageTriggerContent } from './UsageTrigger.tsx'
 import { UsageAccountList } from './UsageAccountList.tsx'
 import { UsageDetails } from './UsageDetails.tsx'
 
 export interface UsagePillProps extends QuotaSurfaceSharedProps {
   directory: SnapshotStore<ModelDirectoryState>
+  enableSmartRouting?: () => Promise<boolean>
 }
 
 const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -43,216 +49,415 @@ export function UsagePill({
 }: UsagePillProps) {
   const state = useSyncExternalStore(directory.subscribe, directory.getSnapshot, directory.getSnapshot)
   const config = useSettingsSnapshot(settings)
-  const credentialRevision = useUsageRevision(usageStore)
 
   const provider = state.current?.provider
   const mode = config.value?.usageDisplay ?? DEFAULT_USAGE_DISPLAY
-  const appearanceTheme = config.value?.appearanceTheme ?? DEFAULT_OPENKODO_THEME
   const visible = config.status === 'ready' && config.value?.enabled !== false
     && (mode === 'always' || mode === 'auto' && provider === PROVIDER_ID)
 
-  const accounts = enabledAccounts(config.value ?? {})
+  const cfg = config.value ?? {}
+  const single = accountModeOf(cfg) === 'single'
+  const accounts = single ? visibleAccounts(cfg) : enabledAccounts(cfg)
   const defaultRef = previewRefOf(config.value ?? {})
-  const callingRef = sessionAccount && accounts.some(account => account.apiKeyEnv === sessionAccount.ref)
+  const callingRef = !single && sessionAccount && accounts.some(account => account.apiKeyEnv === sessionAccount.ref)
     ? sessionAccount.ref : defaultRef
-  const explicitRef = sessionId !== undefined && accounts.length ? callingRef : undefined
-
+  const explicitRef = (single || sessionId !== undefined) && accounts.length ? callingRef : undefined
   if (!visible || !accounts.length && config.value?.accounts?.length) return null
   return <HostSchemeProvider source={props.hostScheme}>
     <ComposerUsagePill
-      key={JSON.stringify([callingRef, config.value?.baseURL, config.value?.proxyURL, credentialRevision, accounts.map(a => [a.id, a.apiKeyEnv])])}
       usageStore={usageStore} usageRef={explicitRef}
       t={props.t}
       getLocale={props.getLocale}
       accounts={accounts}
+      single={single}
       callingRef={callingRef}
-      writable={config.writable}
       selectAccount={props.selectAccount}
+      enableSmartRouting={props.enableSmartRouting}
       sessionNotice={sessionAccount?.notice}
       pillStyle={config.value?.usagePillStyle ?? DEFAULT_USAGE_PILL_STYLE}
+      panelStyle={resolveUsagePanelStyle(config.value?.usagePanelStyle)}
       pillBorder={config.value?.usagePillBorder ?? DEFAULT_USAGE_PILL_BORDER}
-      appearanceTheme={appearanceTheme} />
+      pillBorderMode={resolveUsagePillMonthlyBorder(config.value?.usagePillMonthlyBorder)} />
   </HostSchemeProvider>
 }
 
 function ComposerUsagePill({
   usageStore, usageRef, t, getLocale, accounts, callingRef,
-  sessionNotice, writable, selectAccount, pillStyle, pillBorder, appearanceTheme,
+  single, sessionNotice, selectAccount, enableSmartRouting, pillStyle, panelStyle, pillBorder, pillBorderMode,
 }: Pick<QuotaSurfaceSharedProps, 'usageStore' | 't' | 'getLocale' | 'selectAccount'> & {
   usageRef?: string
   accounts: readonly GoAccount[]
   callingRef: string
+  single: boolean
+  enableSmartRouting?: () => Promise<boolean>
   sessionNotice?: GoAccountSwitch
-  writable: boolean
   pillStyle: UsagePillStyle
+  panelStyle: UsagePanelStyle
   pillBorder: boolean
-  appearanceTheme: OpenKodoTheme
+  pillBorderMode: UsagePillMonthlyBorderMode
 }) {
   const { current, usage, failure, stale, refreshing, refresh } = useQuotaPolling(usageStore, usageRef, true)
   const [open, setOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [switchFailed, setSwitchFailed] = useState(false)
   const [view, setView] = useState<'usage' | 'accounts'>('usage')
-  const [panelShiftX, setPanelShiftX] = useState(0)
-  const tokens = useGoThemeTokens(appearanceTheme)
+  const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number; maxHeight?: number }>({
+    left: 12,
+    bottom: 12,
+  })
+  const [accountPosition, setAccountPosition] = useState<{ left: number; top?: number; bottom?: number; maxHeight?: number }>({
+    left: 12,
+    top: 12,
+  })
+  const tokens = useGoThemeTokens()
   const root = useRef<HTMLSpanElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const accountChipRef = useRef<HTMLButtonElement>(null)
+  const accountPopoverRef = useRef<HTMLDivElement>(null)
+  const wasAccountsOpen = useRef(false)
   const panelId = useId()
+  const accountListId = useId()
   const focusTrigger = useCallback(() => { triggerRef.current?.focus() }, [])
 
-  const notice = sessionNotice ?? usage?.lastSwitch ?? failure?.lastSwitch
-  const accountName = accounts.find(account => account.apiKeyEnv === callingRef)?.name || t('accountDefault')
-  const accountsView = view === 'accounts' && accounts.length > 1
+  const notice = single ? undefined : sessionNotice ?? usage?.lastSwitch ?? failure?.lastSwitch
+  const accountName = accounts.find(account => account.apiKeyEnv === callingRef)?.name || t(single && !callingRef ? 'singleChoose' : 'accountDefault')
+  const canPick = accounts.length > 1 || (single && !callingRef && accounts.length > 0)
+  const accountsView = view === 'accounts' && canPick
+  const statusTone = failure ? 'limited' : !usage ? 'unknown' : worstTone(usage.rolling, usage.weekly, usage.monthly)
+
+  useEffect(() => { setSwitchFailed(false) }, [callingRef])
 
   useEffect(() => {
     if (!open) return
-    const click = (event: MouseEvent) => {
-      if (root.current?.contains(event.target as Node)) return
+    let pointerDismissed = false
+    const isInsidePanel = (target: Node | null): boolean => Boolean(
+      target && (root.current?.contains(target) || panelRef.current?.contains(target) || accountPopoverRef.current?.contains(target)),
+    )
+    const dismissOutside = (event: MouseEvent | PointerEvent) => {
+      if (pointerDismissed) return
       const target = event.target as HTMLElement | null
+      if (isInsidePanel(target)) {
+        // Clicking the main quota panel while the floating switcher is open closes only the switcher.
+        if (accountsView && target && !accountPopoverRef.current?.contains(target) && !accountChipRef.current?.contains(target)) {
+          pointerDismissed = true
+          setView('usage')
+        }
+        return
+      }
+      pointerDismissed = true
       const clickedFocusable = target?.closest?.(
         'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""], [tabindex]:not([tabindex="-1"])',
       ) != null
       setOpen(false)
       if (!clickedFocusable) focusTrigger()
     }
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as Node | null
+      if (!target || isInsidePanel(target)) return
+      setOpen(false)
+    }
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.defaultPrevented || event.key !== 'Escape') return
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (accountsView) {
+        setView('usage')
+        return
+      }
+      pointerDismissed = true
       setOpen(false)
       focusTrigger()
     }
-    document.addEventListener('mousedown', click)
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('mousedown', click); document.removeEventListener('keydown', key) }
-  }, [open, focusTrigger])
+    document.addEventListener('pointerdown', dismissOutside)
+    document.addEventListener('mousedown', dismissOutside)
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('keydown', key, { capture: true })
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside)
+      document.removeEventListener('mousedown', dismissOutside)
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('keydown', key, { capture: true })
+    }
+  }, [open, accountsView, focusTrigger])
 
   useEffect(() => {
     const panel = panelRef.current
     if (open && !accountsView && panel) {
-      const first = panel.querySelector<HTMLElement>(focusableSelector)
-      ;(first ?? panel).focus()
+      if (wasAccountsOpen.current) {
+        accountChipRef.current?.focus()
+      } else {
+        const first = panel.querySelector<HTMLElement>(focusableSelector)
+        ;(first ?? panel).focus()
+      }
     }
+    wasAccountsOpen.current = open && accountsView
   }, [open, accountsView])
 
-  useEffect(() => {
-    if (!open) { setPanelShiftX(0); return }
-    const clamp = (): void => {
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = (): void => {
+      const trigger = triggerRef.current
       const panel = panelRef.current
-      if (!panel || typeof window === 'undefined') return
-      const applied = panel.style.transform
-      if (applied) panel.style.transform = 'none'
-      const rect = panel.getBoundingClientRect()
-      if (applied) panel.style.transform = applied
-      if (rect.width === 0) return
+      if (!trigger || typeof window === 'undefined') return
+      const rootEl = root.current
+      if (rootEl && getComputedStyle(rootEl).display === 'none') {
+        setOpen(false)
+        return
+      }
+      const rect = trigger.getBoundingClientRect()
       const margin = 12
-      let shift = 0
-      if (rect.left < margin) shift = margin - rect.left
-      else if (rect.right > window.innerWidth - margin) shift = (window.innerWidth - margin) - rect.right
-      setPanelShiftX(previous => (Math.abs(previous - shift) < 1 ? previous : Math.round(shift)))
+      const gap = 9
+      const panelRect = panel?.getBoundingClientRect()
+      const width = panelRect && panelRect.width > 0
+        ? panelRect.width
+        : Math.min(328, Math.max(0, window.innerWidth - margin * 2))
+      const left = Math.round(Math.max(margin, Math.min(window.innerWidth - width - margin, rect.right - width)))
+      const above = rect.top - gap - margin
+      const below = window.innerHeight - rect.bottom - gap - margin
+      const panelHeight = panelRect?.height ?? 0
+      const flip = panelHeight > 0 ? (panelHeight > above && below > above) : (above < 240 && below > above)
+      const maxHeight = Math.max(0, Math.min(Math.round(window.innerHeight * 0.72), Math.round(flip ? below : above)))
+      const anchor = flip
+        ? { top: Math.round(Math.max(margin, rect.bottom + gap)) }
+        : { bottom: Math.round(Math.max(margin, window.innerHeight - rect.top + gap)) }
+      setPosition(previous => (
+        previous.left === left
+        && previous.top === anchor.top
+        && previous.bottom === anchor.bottom
+        && previous.maxHeight === maxHeight
+          ? previous
+          : { left, ...anchor, maxHeight }
+      ))
     }
-    clamp()
-    window.addEventListener('resize', clamp)
-    return () => { window.removeEventListener('resize', clamp) }
-  }, [open, accountsView])
+    place()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : undefined
+    if (triggerRef.current) observer?.observe(triggerRef.current)
+    if (panelRef.current) observer?.observe(panelRef.current)
+    window.addEventListener('resize', place)
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && panelRef.current?.contains(event.target)) return
+      place()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [open, panelStyle])
 
-  const switchable = accounts.length > 1 && writable && selectAccount !== undefined
-  const switchTo = (ref: string): void => {
-    if (ref === callingRef) { setView('usage'); return }
+  useLayoutEffect(() => {
+    if (!open || !accountsView) return
+    const placeAccountPopover = (): void => {
+      const chip = accountChipRef.current
+      const popover = accountPopoverRef.current
+      if (!chip || typeof window === 'undefined') return
+      const rect = chip.getBoundingClientRect()
+      const margin = 12
+      const gap = 6
+      const fallbackWidth = panelStyle === 'tonal' ? 268 : panelStyle === 'segmented' ? 248 : 256
+      const popRect = popover?.getBoundingClientRect()
+      const width = popRect && popRect.width > 0
+        ? popRect.width
+        : Math.min(fallbackWidth, Math.max(0, window.innerWidth - margin * 2))
+      const left = Math.round(Math.max(margin, Math.min(window.innerWidth - width - margin, rect.right - width)))
+      const below = window.innerHeight - rect.bottom - gap - margin
+      const above = rect.top - gap - margin
+      const popHeight = popRect?.height ?? 0
+      const flip = popHeight > 0 ? (popHeight > below && above > below) : (below < 160 && above > below)
+      const maxHeight = Math.max(0, Math.min(Math.round(window.innerHeight * 0.6), Math.round(flip ? above : below)))
+      const anchor = flip
+        ? { bottom: Math.round(Math.max(margin, window.innerHeight - rect.top + gap)) }
+        : { top: Math.round(Math.max(margin, rect.bottom + gap)) }
+      setAccountPosition(previous => (
+        previous.left === left
+        && previous.top === anchor.top
+        && previous.bottom === anchor.bottom
+        && previous.maxHeight === maxHeight
+          ? previous
+          : { left, ...anchor, maxHeight }
+      ))
+    }
+    placeAccountPopover()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(placeAccountPopover) : undefined
+    if (accountChipRef.current) observer?.observe(accountChipRef.current)
+    if (accountPopoverRef.current) observer?.observe(accountPopoverRef.current)
+    window.addEventListener('resize', placeAccountPopover)
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && accountPopoverRef.current?.contains(event.target)) return
+      placeAccountPopover()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', placeAccountPopover)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [open, accountsView, panelStyle])
+
+  const switchable = canPick && selectAccount !== undefined
+  const applySwitch = (change: Promise<boolean>): void => {
     setSwitching(true)
     setSwitchFailed(false)
-    void selectAccount?.(ref).then(accepted => {
+    void change.then(accepted => {
+      setSwitching(false)
       setSwitchFailed(!accepted)
       if (accepted) setView('usage')
-    }).catch(() => { setSwitchFailed(true) }).finally(() => { setSwitching(false) })
+    }, () => {
+      setSwitching(false)
+      setSwitchFailed(true)
+    })
   }
+
+  const switchTo = (ref: string): void => {
+    if (ref === callingRef) { setView('usage'); return }
+    if (selectAccount) applySwitch(selectAccount(ref))
+  }
+  const rolling = usage && usage.rolling.status !== 'unavailable' ? usage.rolling : undefined
+  const weekly = usage && usage.weekly.status !== 'unavailable' ? usage.weekly : undefined
+  const monthly = usage && usage.monthly.status !== 'unavailable' ? usage.monthly : undefined
+  const hasWindows = Boolean(rolling || weekly || monthly)
+  const exhausted = single && usage && !stale && !failure && [rolling, weekly, monthly]
+    .some(row => row !== undefined && (row.status === 'rate-limited' || row.percent >= 100) && Date.parse(row.resetsAt) > Date.now())
 
   const staleUpdated = stale && !failure && current
     ? ` · ${t('usageLastUpdated')} ${formatDateTime(current.updatedAt, getLocale?.(), { hour: '2-digit', minute: '2-digit' })}`
     : ''
-  const usageParts = usage ? [
-    usage.rolling.status === 'ok' ? `${t('usageRollingShort')} ${usage.rolling.percent}%` : undefined,
-    usage.weekly.status === 'ok' ? `${t('usageWeekShort')} ${usage.weekly.percent}%` : undefined,
-    usage.monthly.status === 'ok' && windowTone(usage.monthly) !== 'normal' ? `${t('usageMonthShort')} ${usage.monthly.percent}%` : undefined,
-  ].filter((value): value is string => value !== undefined) : []
+  const monthlyUsed = monthly ? usedPercent(monthly) : 0
+  const monthlyAlert = Boolean(monthly && monthlyUsed > 50)
+  const monthlyBorderActive = Boolean(monthly && pillBorderMode !== 'off'
+    && (pillBorderMode === 'always' || monthlyUsed > 50))
+  const monthlyStrokeDrawn = Boolean(monthlyBorderActive && (pillBorder || monthlyUsed > 0))
+  const showMonthlyLabel = monthlyAlert || (monthlyBorderActive && monthlyUsed > 0)
+  const usageParts = [
+    rolling ? `${t('usageRollingShort')} ${rolling.percent}%` : undefined,
+    weekly ? `${t('usageWeekShort')} ${weekly.percent}%` : undefined,
+    showMonthlyLabel && monthly ? `${t('usageMonthShort')} ${Math.round(monthlyUsed)}%` : undefined,
+  ].filter((part): part is string => part !== undefined)
   const label = usage
     ? `${usageParts.length ? usageParts.join(' · ') : usage.planLabel ?? t('overviewNoPlanQuotaShort')}${failure || stale ? ` · ${t('usageStaleShort')}` : ''}${staleUpdated}${notice ? ` · ${t('usageFallbackShort')}` : ''}${accounts.length > 0 ? ` · ${accountName}` : ''}`
     : `${failure ? t('usageUnavailable') : '…'}${notice ? ` · ${t('usageFallbackShort')}` : ''}${accounts.length > 0 ? ` · ${accountName}` : ''}`
-  const hasQuota = usageParts.length > 0 || usage?.planLabel !== undefined
 
+  const showPillAccount = accounts.length > 1
   const unavailableSegments = <>
-    <span className={css.pillStatus} data-warning={failure || stale || notice ? '' : undefined} data-level={failure ? 'limited' : undefined} aria-hidden="true" />
-    {failure ? t('usageUnavailable') : '…'}
+    <span className={css.pillStatus} data-warning={failure || stale || notice ? '' : undefined} data-level={failure ? 'limited' : stale || notice ? undefined : 'unknown'} aria-hidden="true" />
+    {!callingRef ? t('singleChoose') : failure ? t('usageUnavailable') : '…'}
     {notice ? <span className={css.fallback}> · {t('usageFallbackShort')}</span> : null}
-    {accounts.length > 0 ? <>{' · '}<span className={css.account}>{accountName}</span></> : null}
+    {showPillAccount && callingRef ? <><span className={css.accountSep}> · </span><span className={css.account}>{accountName}</span></> : null}
   </>
+
+  const accountPopover = open && accountsView && typeof document !== 'undefined' ? createPortal(
+    <UsageAccountList single={single} accounts={accounts} activeRef={callingRef} usageStore={usageStore}
+      switching={switching} switchFailed={switchFailed} switchTo={switchTo} t={t} usage={usage}
+      variant="popover" panelStyle={panelStyle} listId={accountListId}
+      popoverRef={accountPopoverRef}
+      popoverStyle={{ ...themeStyle(tokens), ...accountPosition }}
+      onBack={() => { setView('usage') }} />,
+    document.body,
+  ) : null
+
+  const panel = open && typeof document !== 'undefined' ? createPortal(
+    <div className={css.panel} id={panelId} ref={panelRef} role="dialog"
+      data-panel-style={panelStyle}
+      style={{ ...themeStyle(tokens), ...position }}
+      aria-label={t('usageTitle')} aria-busy={refreshing} tabIndex={-1}>
+      <div className={css.material} aria-hidden="true" />
+      <div className={css.body}>
+        <div className={css.panelHead}>
+          <strong>{t('usageTitle')}</strong>
+          {accounts.length ? (switchable
+            ? <button ref={accountChipRef} type="button" className={css.accChip}
+              aria-haspopup="listbox" aria-expanded={accountsView}
+              aria-controls={accountsView ? accountListId : undefined}
+              disabled={switching}
+              aria-label={`${t('accountSwitchAction')} · ${accountName} · ${t(single ? 'modeSingle' : 'accountSessionMain')}`}
+              onClick={() => { setView(currentView => currentView === 'accounts' ? 'usage' : 'accounts') }}>
+              <span className={css.dot} data-level={statusTone === 'normal' ? undefined : statusTone} />
+              <span className={css.accChipName}>{accountName}</span>
+              {accounts.length > 1 ? <span className={css.tag}>{t(single ? 'modeSingle' : 'accountSessionMain')}</span> : null}
+              <ChevronDown />
+            </button>
+            : <span className={css.accChip}>
+              <span className={css.dot} data-level={statusTone === 'normal' ? undefined : statusTone} />
+              <span className={css.accChipName}>{accountName}</span>
+              {accounts.length > 1 ? <span className={css.tag}>{t(single ? 'modeSingle' : 'accountSessionMain')}</span> : null}
+            </span>)
+            : null}
+        </div>
+        {switchFailed && !accountsView ? <p className={css.warning} role="alert">{t('accountSwitchFailed')}</p> : null}
+        {single && !callingRef ? <p className={css.warning} role="status">{t('singleMissing')}</p> : null}
+        {exhausted ? <p className={css.warning} role="status">{t('singleExhausted')}</p> : null}
+        {single && (exhausted || !callingRef) && (switchable || enableSmartRouting) ? <div className={css.modeActions}>
+          {switchable ? <button type="button" disabled={switching} onClick={() => setView('accounts')}>{t('accountSwitchTitle')}</button> : null}
+          {enableSmartRouting ? <button type="button" disabled={switching} onClick={() => applySwitch(enableSmartRouting())}>{t('enableSmartRouting')}</button> : null}
+        </div> : null}
+        {notice ? <p className={css.warning} role="status">
+          {t(notice.reason === 'quota' ? 'accountFallbackQuota'
+            : notice.reason === 'rate-limit' ? 'accountFallbackRateLimit' : 'accountFallbackCredential')}{' '}
+          {accounts.find(account => account.apiKeyEnv === notice.toRef)?.name || t('accountDefault')}
+          {' · '}{panelClock(notice.at, getLocale?.())}
+        </p> : null}
+        {failure ? <div className={css.warning} role="alert">
+          <strong>{t('usageRefreshFailed')}</strong>
+          <p>{failure.message ?? t('usageUnavailable')}</p>
+          {usage ? <p>{t('usageStaleHint')}</p> : null}
+        </div> : null}
+        {failure ? <button type="button" className={css.retry} disabled={refreshing}
+          onClick={refresh}>{t(refreshing ? 'usageRefreshing' : 'usageRetry')}</button> : null}
+        {usage ? <UsageDetails usage={usage} t={t} getLocale={getLocale} panelStyle={panelStyle} />
+          : failure || !callingRef ? null : <p className={css.hint}>{t('usageLoading')}</p>}
+        {current ? <div className={css.actions}>
+          {current
+            ? <span className={css.updated} title={`${t('usageLastUpdated')} ${panelDateTime(current.updatedAt, getLocale?.())}`}><span className={css.srOnly}>{t('usageLastUpdated')} </span>{panelClock(current.updatedAt, getLocale?.())}</span>
+            : <span className={css.updated} />}
+          {current && !failure && panelStyle === 'precision' ? <span className={css.actionsSep} aria-hidden="true" /> : null}
+          {current && !failure ? <button type="button" className={css.refresh} disabled={refreshing}
+            onClick={refresh}>
+            <RefreshIcon />
+            <span>{t(refreshing ? 'usageRefreshing' : 'usageRefresh')}</span>
+          </button> : null}
+        </div> : null}
+      </div>
+    </div>,
+    document.body,
+  ) : null
 
   return <span className={css.root} ref={root} style={themeStyle(tokens)}>
     <button type="button" ref={triggerRef}
       className={[css.trigger, !pillBorder ? css.borderless : undefined].filter(Boolean).join(' ')}
       data-pill-style={pillStyle} data-pill-border={String(pillBorder)}
+      data-monthly-border={monthlyBorderActive ? '' : undefined}
+      data-monthly-stroke={monthlyStrokeDrawn ? '' : undefined}
       aria-expanded={open} aria-controls={panelId} aria-haspopup="dialog"
       data-fallback={notice ? '' : undefined} data-stale={failure || stale ? '' : undefined}
       aria-label={`${t('usageTitle')}: ${label}`} title={label}
       onClick={() => {
         if (open) { setOpen(false); focusTrigger() } else { setView('usage'); setOpen(true) }
       }}>
-      {usage && hasQuota ? <UsageTriggerContent style={pillStyle} rolling={usage.rolling.status === 'ok' ? usage.rolling : undefined} weekly={usage.weekly.status === 'ok' ? usage.weekly : undefined} monthly={usage.monthly.status === 'ok' ? usage.monthly : undefined}
-        rollingShort={t('usageRollingShort')} weekShort={t('usageWeekShort')} monthShort={t('usageMonthShort')}
-        accountName={accounts.length > 0 ? accountName : undefined}
-        stale={Boolean(failure || stale)} staleLabel={t('usageStaleShort')}
-        fallback={Boolean(notice)} fallbackLabel={t('usageFallbackShort')} />
-        : usage ? <><span className={css.pillStatus} aria-hidden="true" />{usage.planLabel ?? t('overviewNoPlanQuotaShort')}{accounts.length > 0 ? <>{' · '}<span className={css.account}>{accountName}</span></> : null}</> : unavailableSegments}
+      <span className={css.compactIcon} aria-hidden="true"
+        data-level={failure ? 'limited' : worstTone(usage?.rolling, usage?.weekly, usage?.monthly)}>
+        <GoRowIcon size={16} />
+      </span>
+      <span className={css.fullReading}>
+        {usage && hasWindows ? <UsageTriggerContent style={pillStyle} rolling={rolling} weekly={weekly} monthly={monthly}
+          rollingShort={t('usageRollingShort')} weekShort={t('usageWeekShort')} monthShort={t('usageMonthShort')}
+          accountName={showPillAccount ? accountName : undefined}
+          stale={Boolean(failure || stale)} staleLabel={t('usageStaleShort')}
+          fallback={Boolean(notice)} fallbackLabel={t('usageFallbackShort')} />
+          : usage ? <>
+            <span className={shared.pillStatus} data-warning={failure || stale || notice ? '' : undefined} aria-hidden="true" />
+            {usage.planLabel ?? t('overviewNoPlanQuotaShort')}
+            {stale ? <span className={shared.stale}> · {t('usageStaleShort')}</span> : null}
+            {notice ? <span className={shared.fallback}> · {t('usageFallbackShort')}</span> : null}
+            {showPillAccount ? <><span className={shared.accountSep}> · </span><span className={shared.account}>{accountName}</span></> : null}
+          </> : unavailableSegments}
+      </span>
     </button>
-    {open && <div className={css.panel} id={panelId} ref={panelRef} role="dialog"
-      style={panelShiftX !== 0 ? { transform: `translateX(${panelShiftX}px)` } : undefined}
-      aria-label={t('usageTitle')} aria-busy={refreshing} tabIndex={-1}>
-      <div className={css.material} aria-hidden="true" />
-      <div className={css.body}>
-        {accountsView ? <UsageAccountList accounts={accounts} activeRef={callingRef} usageStore={usageStore}
-          switching={switching} switchFailed={switchFailed} switchTo={switchTo} t={t} usage={usage}
-          onBack={() => { setView('usage') }} /> : <>
-          <div className={css.panelHead}>
-            <strong>{t('usageTitle')}</strong>
-            {accounts.length ? (switchable
-              ? <button type="button" className={css.accChip} aria-haspopup="listbox" disabled={switching}
-                aria-label={`${t('accountSwitchAction')} · ${accountName} · ${t('accountSessionMain')}`}
-                onClick={() => { setView('accounts') }}>
-                <span className={css.dot} />
-                <span className={css.accChipName}>{accountName}</span>
-                {accounts.length > 1 ? <span className={css.tag}>{t('accountSessionMain')}</span> : null}
-                <ChevronDown />
-              </button>
-              : <span className={css.accChip}>
-                <span className={css.dot} />
-                <span className={css.accChipName}>{accountName}</span>
-                {accounts.length > 1 ? <span className={css.tag}>{t('accountSessionMain')}</span> : null}
-              </span>)
-              : null}
-          </div>
-          {switchFailed ? <p className={css.warning} role="alert">{t('accountSwitchFailed')}</p> : null}
-          {notice ? <p className={css.warning} role="status">
-            {t(notice.reason === 'quota' ? 'accountFallbackQuota'
-              : notice.reason === 'rate-limit' ? 'accountFallbackRateLimit' : 'accountFallbackCredential')}{' '}
-            {accounts.find(account => account.apiKeyEnv === notice.toRef)?.name || t('accountDefault')}
-            {' · '}{panelClock(notice.at, getLocale?.())}
-          </p> : null}
-          {failure ? <div className={css.warning} role="alert">
-            <strong>{t('usageRefreshFailed')}</strong>
-            <p>{failure.message ?? t('usageUnavailable')}</p>
-            {usage ? <p>{t('usageStaleHint')}</p> : null}
-          </div> : null}
-          {failure ? <button type="button" className={css.retry} disabled={refreshing}
-            onClick={refresh}>{t(refreshing ? 'usageRefreshing' : 'usageRetry')}</button> : null}
-          {usage ? <UsageDetails usage={usage} t={t} getLocale={getLocale} /> : failure ? null : <p className={css.hint}>{t('usageLoading')}</p>}
-          {current ? <div className={css.actions}>
-            {current
-              ? <span className={css.updated} title={`${t('usageLastUpdated')} ${panelDateTime(current.updatedAt, getLocale?.())}`}>{t('usageLastUpdated')} {panelClock(current.updatedAt, getLocale?.())}</span>
-              : <span className={css.updated} />}
-            {current && !failure ? <button type="button" className={css.refresh} disabled={refreshing}
-              onClick={refresh}>{t(refreshing ? 'usageRefreshing' : 'usageRefresh')}</button> : null}
-          </div> : null}
-        </>}
-      </div>
-    </div>}
+    <MonthlyBorder monthly={monthly} active={monthlyBorderActive} track={pillBorder}
+      measureKey={`${pillStyle}:${String(pillBorder)}`} />
+    {panel}
+    {accountPopover}
   </span>
 }

@@ -1,7 +1,7 @@
 import { AccountLoadTracker } from './load.ts'
 import { createHash } from 'node:crypto'
 import { assertBaseURL } from '../config.ts'
-import { accountsOf, enabledAccounts, type AccountSettings, type GoAccountSwitch, type AccountPoolStatus } from '../../shared/contracts.ts'
+import { accountModeOf, accountsOf, enabledAccounts, type AccountSettings, type GoAccountSwitch, type AccountPoolStatus } from '../../shared/contracts.ts'
 
 type CredentialState = { state: 'configured'; fingerprint?: string } | { state: 'unavailable' | 'unknown' }
 export type GoCooldown = { until: number; reason: GoAccountSwitch['reason'] }
@@ -205,6 +205,10 @@ export class GoAccountHealth {
 
   canRoute(settings: AccountSettings, ref: string): boolean {
     const accounts = settings.accounts ?? []
+    if (accountModeOf(settings) === 'single') {
+      return this.credentialState(ref) !== 'unavailable'
+        && accounts.some(account => account.id === settings.singleAccountId && account.apiKeyEnv === ref)
+    }
     const index = accounts.findIndex(account => account.apiKeyEnv === ref)
     if (index < 0 || accounts[index]!.enabled === false || this.credentialState(ref) === 'unavailable') return false
     const key = this.fingerprint(ref)

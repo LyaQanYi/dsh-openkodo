@@ -2,9 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import type { RefObject } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
-  enabledAccounts, type AccountPoolStatus,
+  accountModeOf, visibleAccounts, enabledAccounts, type AccountPoolStatus,
   previewRefOf,
-  DEFAULT_OPENKODO_THEME,
   DEFAULT_SHOW_SIDEBAR_QUOTA,
   resolveSidebarQuotaStyle,
   type GoSessionAccount,
@@ -41,20 +40,37 @@ const noSubscription = () => () => {}
 function usePlacementFocusHandoff(
   focusToken: number,
   active: boolean,
+  ready: boolean,
   targetRef: RefObject<HTMLElement | null>,
 ): void {
   const lastToken = useRef(focusToken)
+  const deferred = useRef(false)
   useLayoutEffect(() => {
-    if (focusToken === lastToken.current) return
+    if (focusToken === lastToken.current && !deferred.current) return
+    if (!active) {
+      lastToken.current = focusToken
+      deferred.current = false
+      return
+    }
+    if (!ready) {
+      lastToken.current = focusToken
+      deferred.current = true
+      return
+    }
+    const wasDeferred = deferred.current
     lastToken.current = focusToken
-    if (!active) return
+    deferred.current = false
     const target = targetRef.current
     if (target === null) return
-    const timer = setTimeout(() => {
+    if (wasDeferred) {
       if (target.isConnected) target.focus()
+      return
+    }
+    const timer = setTimeout(() => {
+      if (targetRef.current?.isConnected) targetRef.current.focus()
     }, 0)
     return () => { clearTimeout(timer) }
-  }, [focusToken, active, targetRef])
+  }, [focusToken, active, ready, targetRef])
 }
 
 function SidebarQuotaBoard({
@@ -81,7 +97,6 @@ function SidebarQuotaBoard({
   const collapseRef = useRef<HTMLButtonElement>(null)
   const iconRef = useRef<HTMLButtonElement>(null)
 
-  const appearanceTheme = config.value?.appearanceTheme ?? DEFAULT_OPENKODO_THEME
   const visible = config.status === 'ready' && config.value?.enabled !== false
     && (config.value?.showSidebarQuota ?? DEFAULT_SHOW_SIDEBAR_QUOTA)
   const overlayFloating = placementSnapshot !== undefined && isSidebarQuotaFloating(placementSnapshot)
@@ -98,21 +113,26 @@ function SidebarQuotaBoard({
     : !(placement !== undefined && overlayFloating)
   const renderable = visible && shouldRender
 
-  const accounts = enabledAccounts(config.value ?? {})
-  const defaultRef = previewRefOf(config.value ?? {})
+  const cfg = config.value ?? {}
+  const single = accountModeOf(cfg) === 'single'
+  const defaultRef = previewRefOf(cfg)
+  const accounts = single && defaultRef ? visibleAccounts(cfg) : enabledAccounts(cfg)
   const credentialState = useSidebarCredentials(
-    visible, accounts, credentialRevision, describeCredentials, credentialRetry,
+    renderable, accounts, credentialRevision, describeCredentials, credentialRetry,
   )
   const configured = credentialState.status === 'ready'
     ? new Set(credentialState.configured) : undefined
-  const displayAccounts = configured === undefined ? accounts : accounts.filter(account => configured.has(account.apiKeyEnv))
-  const sessionCallingRef = sessionAccount && accounts.some(account => account.apiKeyEnv === sessionAccount.ref)
+  const displayAccounts = configured === undefined ? accounts
+    : single && !configured.has(defaultRef) ? []
+      : accounts.filter(account => configured.has(account.apiKeyEnv))
+  const sessionCallingRef = !single && sessionAccount && accounts.some(account => account.apiKeyEnv === sessionAccount.ref)
     ? sessionAccount.ref : defaultRef
-  const callingRef = configured === undefined ? sessionCallingRef
+  const callingRef = single || configured === undefined ? sessionCallingRef
     : displayAccounts.some(account => account.apiKeyEnv === sessionCallingRef) ? sessionCallingRef
       : displayAccounts.some(account => account.apiKeyEnv === defaultRef) ? defaultRef
         : displayAccounts[0]?.apiKeyEnv ?? sessionCallingRef
-  const viewContext = JSON.stringify([sessionId, callingRef, config.value?.baseURL, config.value?.proxyURL])
+  const modules = config.value?.sidebarQuotaModules
+  const viewContext = JSON.stringify([modules?.length && !modules.includes('account'), sessionId, callingRef, config.value?.baseURL, config.value?.proxyURL])
   const viewedAccount = variant === 'sidebar' && view?.context === viewContext
     ? displayAccounts.find(account => account.id === view.id) : undefined
   const activeRef = viewedAccount?.apiKeyEnv ?? callingRef
@@ -150,8 +170,9 @@ function SidebarQuotaBoard({
   const retryCredentials = useCallback((): void => { setCredentialRetry(value => value + 1) }, [])
 
   const focusActive = surface === 'overlay' ? overlayFloating : !overlayFloating
+  const focusReady = credentialState.status !== 'loading'
   const focusTarget = surface === 'docked' && variant === 'sidebar-icon' ? iconRef : toggleRef
-  usePlacementFocusHandoff(placementSnapshot?.focusToken ?? 0, focusActive, focusTarget)
+  usePlacementFocusHandoff(placementSnapshot?.focusToken ?? 0, focusActive, focusReady, focusTarget)
 
   const toggleCollapsed = useCallback((): void => {
     const restoreFocus = document.activeElement === collapseRef.current
@@ -172,17 +193,24 @@ function SidebarQuotaBoard({
   }
 
   const canFloat = placement !== undefined && (surface === 'overlay' || placementSnapshot?.overlayReady === true)
-  const setupState = !accounts.length && config.value?.accounts?.length ? 'paused' : credentialState.status === 'failed' ? 'failed'
+  const setupState = !accounts.length && cfg.accounts?.length ? single ? 'unselected' : 'paused'
+    : credentialState.status === 'failed' ? 'failed'
+    : single && configured && !displayAccounts.length ? 'unconfigured'
     : credentialState.status === 'unconfigured' ? 'unconfigured' : 'loading'
 
   const renderBoard = (chrome?: SidebarPlacementChrome) => credentialState.status === 'ready' && displayAccounts.length > 0 ? <>
     <SidebarQuotaCard
-      key={JSON.stringify([sessionId, config.value?.baseURL, config.value?.proxyURL, credentialRevision, displayAccounts.map(a => [a.id, a.apiKeyEnv])])}
+      key={JSON.stringify([config.value?.baseURL, config.value?.proxyURL, credentialRevision,
+        displayAccounts.map(a => [a.id, a.apiKeyEnv])])}
       usageStore={usageStore}
+      modules={modules}
+      openSettings={() => { void openSettingsPage() }}
+      openUsagePage={openUsagePage}
+      navigationFailed={navigationFailed}
       quotaStyle={resolveSidebarQuotaStyle(config.value?.sidebarQuotaStyle)}
       t={props.t}
       getLocale={props.getLocale}
-      readPool={props.readPool}
+      readPool={single ? undefined : props.readPool}
       accounts={displayAccounts}
       activeRef={activeRef}
       callingRef={callingRef}
@@ -190,11 +218,10 @@ function SidebarQuotaBoard({
         ? account => { setView(account && account.apiKeyEnv !== callingRef ? { id: account.id, context: viewContext } : undefined) }
         : undefined}
       variant={variant}
-      appearanceTheme={appearanceTheme}
       placementChrome={chrome}
       iconRef={iconRef}
       rootRef={rootRef} />
-  </> : <SidebarSetup state={setupState} variant={variant} t={props.t} appearanceTheme={appearanceTheme}
+  </> : <SidebarSetup state={setupState} variant={variant} t={props.t}
     openSettings={() => { void openSettingsPage() }} retry={retryCredentials}
     navigationFailed={navigationFailed} openPending={settingsPending}
     chrome={chrome} iconRef={iconRef} rootRef={rootRef} />
@@ -211,7 +238,6 @@ function SidebarQuotaBoard({
   return <SidebarFloatingFrame
     placement={placement}
     placementSnapshot={placementSnapshot}
-    appearanceTheme={appearanceTheme}
     contentRef={rootRef}
     collapsed={collapsed}
     onToggleCollapsed={toggleCollapsed}

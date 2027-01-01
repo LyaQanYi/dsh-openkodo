@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { GO_THEME_FALLBACKS, GO_THEME_TOKENS, NATIVE_THEME_FALLBACKS, QUOTA_TRACK_PERCENT, themeStyle, type GoThemeScheme, type GoThemeTokens } from '../../src/client/theme/tokens.ts'
+import { GO_THEME_TOKENS, NATIVE_THEME_FALLBACKS, QUOTA_TRACK_PERCENT, themeStyle, type GoThemeScheme, type GoThemeTokens } from '../../src/client/theme/tokens.ts'
 
 function luminance(hex: string): number {
   const channel = (offset: number): number => {
@@ -30,33 +30,31 @@ function blend(foreground: string, background: string, alpha: number): string {
 const SCHEMES: readonly GoThemeScheme[] = ['light', 'dark']
 const SURFACES: readonly (keyof GoThemeTokens)[] = ['bg', 'surface', 'surface2']
 
-for (const [theme, fallbacks] of [['native', NATIVE_THEME_FALLBACKS], ['classic', GO_THEME_FALLBACKS]] as const) {
-  describe(`${theme} local fallbacks`, () => {
-    it.each(SCHEMES)('keeps the accent legible on every surface in %s', scheme => {
-      const tokens = fallbacks[scheme]
-      for (const surface of SURFACES) {
-        expectContrastAtLeast3(tokens.accent, tokens[surface], scheme + ' accent/' + surface)
-        expectContrastAtLeast3(tokens.quotaMonthly, tokens[surface], scheme + ' monthly/' + surface)
-      }
-    })
-
-    it.each(SCHEMES)('keeps the strong control border at WCAG 1.4.11 >= 3:1 in %s', scheme => {
-      const tokens = fallbacks[scheme]
-      for (const surface of SURFACES) expectContrastAtLeast3(tokens.borderStrong, tokens[surface], `${scheme} borderStrong/${surface}`)
-      expect(contrast(tokens.borderStrong, tokens.surface)).toBeGreaterThan(contrast(tokens.border, tokens.surface))
-    })
-
-    it.each(SCHEMES)('keeps the quota track visible on every surface in %s', scheme => {
-      const tokens = fallbacks[scheme]
-      for (const surface of SURFACES) {
-        const track = blend(tokens.text, tokens[surface], QUOTA_TRACK_ALPHA)
-        expectQuotaTrackVisible(track, tokens[surface], `${scheme} ${theme} track/${surface}`)
-        expect(contrast(tokens.accent, track), `${scheme} ${theme} fill/track ${surface}: ${tokens.accent} on ${track}`)
-          .toBeGreaterThanOrEqual(2.5)
-      }
-    })
+describe('DSH local fallbacks', () => {
+  const fallbacks = NATIVE_THEME_FALLBACKS
+  it.each(SCHEMES)('keeps the accent legible on every surface in %s', scheme => {
+    const tokens = fallbacks[scheme]
+    for (const surface of SURFACES) {
+      expectContrastAtLeast3(tokens.accent, tokens[surface], scheme + ' accent/' + surface)
+    }
   })
-}
+
+  it.each(SCHEMES)('keeps the strong control border at WCAG 1.4.11 >= 3:1 in %s', scheme => {
+    const tokens = fallbacks[scheme]
+    for (const surface of SURFACES) expectContrastAtLeast3(tokens.borderStrong, tokens[surface], `${scheme} borderStrong/${surface}`)
+    expect(contrast(tokens.borderStrong, tokens.surface)).toBeGreaterThan(contrast(tokens.border, tokens.surface))
+  })
+
+  it.each(SCHEMES)('keeps the quota track visible on every surface in %s', scheme => {
+    const tokens = fallbacks[scheme]
+    for (const surface of SURFACES) {
+      const track = blend(tokens.text, tokens[surface], QUOTA_TRACK_ALPHA)
+      expectQuotaTrackVisible(track, tokens[surface], `${scheme} track/${surface}`)
+      expectContrastAtLeast3(tokens.activity, tokens[surface], scheme + ' fill/' + surface)
+      expect(contrast(tokens.activity, track), scheme + ' fill/track ' + surface).toBeGreaterThanOrEqual(2.5)
+    }
+  })
+})
 
 const HOST_SURFACE_ANCHORS: Record<GoThemeScheme, readonly string[]> = {
   light: ['#ffffff', '#fafafa', '#f5f5f5'],
@@ -69,14 +67,9 @@ function expectQuotaTrackVisible(track: string, surface: string, label: string):
   expect(contrast(track, surface), `${label}: track ${track} on ${surface}`).toBeGreaterThanOrEqual(1.3)
 }
 
-describe('Native contrast-checked tokens ignore the Host palette', () => {
-  it.each(SCHEMES)('uses a fixed strong control boundary in %s', scheme => {
-    const tokens = GO_THEME_TOKENS.native[scheme]
-    expect(tokens.borderStrong).toMatch(/^#[0-9a-f]{6}$/)
-  })
-
+describe('Host control and track contrast fallbacks', () => {
   it.each(SCHEMES)('keeps the strong border at WCAG 1.4.11 3:1 across the Host surface range in %s', scheme => {
-    const tokens = GO_THEME_TOKENS.native[scheme]
+    const tokens = NATIVE_THEME_FALLBACKS[scheme]
     for (const surface of HOST_SURFACE_ANCHORS[scheme]) {
       expectContrastAtLeast3(tokens.borderStrong, surface, scheme + ' borderStrong/host ' + surface)
     }
@@ -93,7 +86,7 @@ describe('Native contrast-checked tokens ignore the Host palette', () => {
 
 describe('Native theme follows public Host semantics', () => {
   it.each(SCHEMES)('maps Host color, state and elevation values with neutral fallbacks in %s', scheme => {
-    const tokens = GO_THEME_TOKENS.native[scheme], fallback = NATIVE_THEME_FALLBACKS[scheme]
+    const tokens = GO_THEME_TOKENS[scheme], fallback = NATIVE_THEME_FALLBACKS[scheme]
     const mapped: ReadonlyArray<readonly [keyof GoThemeTokens, string]> = [
       ['bg', '--dsw-alias-bg-base'],
       ['surface', '--dsw-alias-bg-layer-1'],
@@ -102,6 +95,8 @@ describe('Native theme follows public Host semantics', () => {
       ['text', '--dsw-alias-label-primary'],
       ['muted', '--dsw-alias-label-secondary'],
       ['accent', '--dsw-alias-brand-primary'],
+      ['activity', '--dsw-alias-state-business-primary'],
+      ['borderStrong', '--dsw-alias-label-tertiary'],
       ['onAccent', '--dsw-alias-bg-base'],
       ['shadow', '--dsw-elevation-prominent'],
       ['success', '--dsw-alias-state-success-primary'],
@@ -114,11 +109,10 @@ describe('Native theme follows public Host semantics', () => {
     }
     expect(tokens.accentSoft).toContain('--dsw-alias-brand-primary')
     expect(tokens.accentSoft).toContain('--dsw-alias-bg-base')
-    expect(tokens.bg).not.toBe(GO_THEME_FALLBACKS[scheme].bg)
   })
 
   it.each(SCHEMES)('uses Host typography, radii and focus geometry in %s', scheme => {
-    const tokens = GO_THEME_TOKENS.native[scheme]
+    const tokens = GO_THEME_TOKENS[scheme]
     const style = themeStyle(tokens) as Record<string, string>
     expect(tokens.font).toContain('var(--dsw-font-family,')
     expect(tokens.displayFont).toContain('var(--dsw-font-family,')
@@ -137,29 +131,227 @@ describe('Native theme follows public Host semantics', () => {
   })
 })
 
-describe('Classic theme preserves the independent plugin identity', () => {
-  it.each(SCHEMES)('keeps fixed palette, serif display type and geometry in %s', scheme => {
-    const tokens = GO_THEME_TOKENS.classic[scheme]
-    expect(tokens).toBe(GO_THEME_FALLBACKS[scheme])
-    expect(tokens.bg).toMatch(/^#[0-9a-f]{6}$/)
-    expect(tokens.accent).toMatch(/^#[0-9a-f]{6}$/)
-    expect(tokens.success).toMatch(/^#[0-9a-f]{6}$/)
-    expect(tokens.displayFont).toContain('Anthropic Serif')
-    expect(tokens.displayFont).not.toContain('--dsw-')
-    expect(tokens.shadow).toMatch(/^0 18px 48px #[0-9a-f]{8}$/)
-    expect(tokens.radiusPill).toBe('99px')
-    expect(tokens.displayWeight).toBe('400')
-    expect(tokens.displayTracking).toBe('-.025em')
-  })
-})
+interface Rgba {
+  r: number
+  g: number
+  b: number
+  a: number
+}
+
+function splitTopLevel(input: string, delimiter: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < input.length; index += 1) {
+    const ch = input[index]
+    if (ch === '(') depth += 1
+    else if (ch === ')') depth -= 1
+    else if (ch === delimiter && depth === 0) {
+      parts.push(input.slice(start, index).trim())
+      start = index + 1
+    }
+  }
+  parts.push(input.slice(start).trim())
+  return parts
+}
+
+function parseColor(raw: string, vars: Readonly<Record<string, string>>): Rgba {
+  const value = raw.trim()
+  if (value === 'transparent') return { r: 0, g: 0, b: 0, a: 0 }
+  if (value.startsWith('var(') && value.endsWith(')')) {
+    const inner = value.slice(4, -1)
+    const parts = splitTopLevel(inner, ',')
+    const name = parts[0]!
+    if (name in vars) return parseColor(vars[name]!, vars)
+    const fallback = parts.slice(1).join(',').trim()
+    if (!fallback) throw new Error(`Unresolved CSS variable: ${name}`)
+    return parseColor(fallback, vars)
+  }
+  if (value.startsWith('color-mix(') && value.endsWith(')')) {
+    const inner = value.slice('color-mix('.length, -1)
+    const parts = splitTopLevel(inner, ',')
+    const parseStop = (stop: string): { color: Rgba; weight?: number } => {
+      const match = stop.match(/^(.*?)\s+(\d+(?:\.\d+)?)%$/)
+      if (match) return { color: parseColor(match[1]!, vars), weight: Number(match[2]) / 100 }
+      return { color: parseColor(stop, vars) }
+    }
+    const first = parseStop(parts[1]!)
+    const second = parseStop(parts[2]!)
+    const w1 = first.weight ?? (second.weight !== undefined ? 1 - second.weight : 0.5)
+    const w2 = second.weight ?? (1 - w1)
+    const a = first.color.a * w1 + second.color.a * w2
+    if (a === 0) return { r: 0, g: 0, b: 0, a: 0 }
+    return {
+      r: (first.color.r * first.color.a * w1 + second.color.r * second.color.a * w2) / a,
+      g: (first.color.g * first.color.a * w1 + second.color.g * second.color.a * w2) / a,
+      b: (first.color.b * first.color.a * w1 + second.color.b * second.color.a * w2) / a,
+      a,
+    }
+  }
+  const rgbaMatch = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/)
+  if (rgbaMatch) {
+    return {
+      r: Number(rgbaMatch[1]),
+      g: Number(rgbaMatch[2]),
+      b: Number(rgbaMatch[3]),
+      a: rgbaMatch[4] === undefined ? 1 : Number(rgbaMatch[4]),
+    }
+  }
+  if (/^#[0-9a-f]{6}$/i.test(value)) {
+    return {
+      r: parseInt(value.slice(1, 3), 16),
+      g: parseInt(value.slice(3, 5), 16),
+      b: parseInt(value.slice(5, 7), 16),
+      a: 1,
+    }
+  }
+  throw new Error(`Unsupported color expression: ${value}`)
+}
+
+function composite(fg: Rgba, bg: Rgba): Rgba {
+  const a = fg.a + bg.a * (1 - fg.a)
+  if (a === 0) return { r: 0, g: 0, b: 0, a: 0 }
+  return {
+    r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+    g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+    b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+    a,
+  }
+}
+
+function toHex(color: Rgba): string {
+  const channel = (value: number): string => Math.round(Math.max(0, Math.min(255, value))).toString(16).padStart(2, '0')
+  return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}`
+}
+
+function rgbDistance(first: Rgba, second: Rgba): number {
+  return Math.max(Math.abs(first.r - second.r), Math.abs(first.g - second.g), Math.abs(first.b - second.b))
+}
+
+// Mirrors @deepseek-ai/dsh-client-ui-theme/src/styles/design-platform.css & base.css.
+const DSH_HOST_VARS: Record<GoThemeScheme, Readonly<Record<string, string>>> = {
+  light: {
+    '--dsw-alias-bg-base': '#ffffff',
+    '--dsw-alias-bg-layer-1': '#ffffff',
+    '--dsw-alias-bg-layer-2': '#ffffff',
+    '--dsw-alias-bg-layer-3': '#ffffff',
+    '--dsw-alias-settings-card-fill': '#ffffff',
+    '--dsw-alias-bg-module-platform': '#f5f6f7',
+    '--dsw-alias-interactive-bg-hover': 'rgba(38, 49, 72, 0.06)',
+    '--dsw-alias-interactive-bg-active': 'rgba(38, 49, 72, 0.1)',
+    '--dsw-alias-label-primary': '#0f1115',
+  },
+  dark: {
+    '--dsw-alias-bg-base': '#151517',
+    '--dsw-alias-bg-layer-1': '#232324',
+    '--dsw-alias-bg-layer-2': '#2c2c2e',
+    '--dsw-alias-bg-layer-3': '#353638',
+    '--dsw-alias-settings-card-fill': '#2c2c2e',
+    '--dsw-alias-bg-module-platform': '#353638',
+    '--dsw-alias-interactive-bg-hover': 'rgba(255, 255, 255, 0.08)',
+    '--dsw-alias-interactive-bg-active': 'rgba(255, 255, 255, 0.14)',
+    '--dsw-alias-label-primary': '#f9fafb',
+  },
+}
 
 describe('themeStyle', () => {
+  it('maintains a strictly ascending dark surface ladder in both DSH and fallback modes', () => {
+    const style = themeStyle(GO_THEME_TOKENS.dark) as Record<string, string>
+    const ladder = [
+      '--go-bg',
+      '--go-surface-sunken',
+      '--go-surface',
+      '--go-surface-2',
+      '--go-surface-elevated',
+      '--go-elevated-hover',
+    ] as const
+    for (const [env, vars] of [['DSH dark', DSH_HOST_VARS.dark], ['fallback dark', {}]] as const) {
+      const lum = ladder.map(token => {
+        const resolved = parseColor(style[token]!, vars)
+        expect(resolved.a, `${env} ${token} must be opaque`).toBe(1)
+        return luminance(toHex(resolved))
+      })
+      for (let index = 1; index < ladder.length; index += 1) {
+        expect(lum[index], `${env}: ${ladder[index]} must be brighter than ${ladder[index - 1]}`)
+          .toBeGreaterThan(lum[index - 1]!)
+      }
+    }
+  })
+
+  it.each(SCHEMES)('keeps segmented tracks and active selections distinct on every host surface in %s', scheme => {
+    const style = themeStyle(GO_THEME_TOKENS[scheme]) as Record<string, string>
+    const hostSurfaces = ['--go-bg', '--go-surface', '--go-settings-fill', '--go-surface-sunken'] as const
+    for (const [env, vars] of [[`DSH ${scheme}`, DSH_HOST_VARS[scheme]], [`fallback ${scheme}`, {}]] as const) {
+      const textHex = toHex(parseColor(style['--go-text']!, vars))
+      const trackRaw = parseColor(style['--go-segment-track']!, vars)
+      const selectedRaw = parseColor(style['--go-segment-selected']!, vars)
+      for (const surface of hostSurfaces) {
+        const host = parseColor(style[surface]!, vars)
+        const track = composite(trackRaw, host)
+        const selected = composite(selectedRaw, track)
+        expect(rgbDistance(track, host), `${env}: track on ${surface}`).toBeGreaterThanOrEqual(5)
+        expect(rgbDistance(selected, track), `${env}: selected on ${surface}`).toBeGreaterThanOrEqual(8)
+        expect(contrast(textHex, toHex(selected)), `${env}: text on selected (${surface})`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it.each(SCHEMES)('keeps tonal panels, elevated inner cards, and hover/active states distinct in %s', scheme => {
+    const style = themeStyle(GO_THEME_TOKENS[scheme]) as Record<string, string>
+    for (const [env, vars] of [[`DSH ${scheme}`, DSH_HOST_VARS[scheme]], [`fallback ${scheme}`, {}]] as const) {
+      const panel = parseColor(style['--go-surface-panel']!, vars)
+      const elevated = parseColor(style['--go-surface-elevated']!, vars)
+      const elevatedHover = parseColor(style['--go-elevated-hover']!, vars)
+      expect(rgbDistance(elevated, panel), `${env}: tonal card vs panel`).toBeGreaterThanOrEqual(5)
+      expect(rgbDistance(elevatedHover, elevated), `${env}: tonal hover vs card`).toBeGreaterThanOrEqual(8)
+      expect(rgbDistance(elevatedHover, panel), `${env}: tonal hover vs panel`).toBeGreaterThanOrEqual(5)
+
+      const surface = parseColor(style['--go-surface']!, vars)
+      const surfaceHover = parseColor(style['--go-surface-hover']!, vars)
+      expect(surfaceHover.a, `${env}: --go-surface-hover must be opaque for sticky columns`).toBe(1)
+      expect(rgbDistance(surfaceHover, surface), `${env}: surface hover vs surface`).toBeGreaterThanOrEqual(8)
+
+      const hoverOver = composite(parseColor(style['--go-hover']!, vars), surface)
+      const activeOver = composite(parseColor(style['--go-active']!, vars), surface)
+      expect(rgbDistance(hoverOver, surface), `${env}: hover over surface`).toBeGreaterThanOrEqual(6)
+      expect(rgbDistance(activeOver, hoverOver), `${env}: active over surface vs hover`).toBeGreaterThanOrEqual(6)
+    }
+  })
+
+  it.each(SCHEMES)('inherits host chart, surface and text scale in %s', scheme => {
+    const style = themeStyle(GO_THEME_TOKENS[scheme]) as Record<string, string>
+    expect(style['--go-model-0']).toContain('--dsw-alias-chart-messages')
+    expect(style['--go-model-1']).toContain('--dsw-alias-chart-tools')
+    expect(style['--go-chart-cache-read']).toContain('--dsw-alias-chart-system')
+    expect(style['--go-surface-sunken']).toContain(
+      scheme === 'light' ? '--dsw-alias-bg-module-platform' : '--dsw-alias-bg-base',
+    )
+    expect(style['--go-surface-elevated']).toContain('--dsw-alias-bg-layer-3')
+    expect(style['--go-segment-track']).toContain('--dsw-alias-interactive-bg-hover')
+    expect(style['--go-active']).toContain('--dsw-alias-interactive-bg-active')
+    expect(style['--go-font-size']).toContain('--dsh-content-font-size')
+    expect(style['--go-warning-text']).toContain('--dsw-alias-state-warn-primary')
+  })
+
+  it('keeps sticky segmented tracks, tonal hovers, and sticky table rows opaque and non-colliding', () => {
+    const sectionCss = readFileSync(new URL('../../src/client/settings/Section.module.css', import.meta.url), 'utf8')
+    const pillCss = readFileSync(new URL('../../src/client/usage/UsagePill.module.css', import.meta.url), 'utf8')
+    const analyticsCss = readFileSync(new URL('../../src/client/usage/AnalyticsDialog.module.css', import.meta.url), 'utf8')
+    expect(sectionCss).toMatch(/\.pageTabs\s*\{[^}]*background:\s*linear-gradient\(var\(--go-segment-track\),\s*var\(--go-segment-track\)\),\s*var\(--go-bg\)/)
+    expect(pillCss).toContain('.panel[data-panel-style=\'tonal\'] button.accChip:hover:not(:disabled) { background: var(--go-elevated-hover);')
+    expect(pillCss).toContain('.panel[data-panel-style=\'tonal\'] .actions .hist:hover, .panel[data-panel-style=\'tonal\'] .actions .hist:active { background: var(--go-elevated-hover); }')
+    expect(pillCss).toContain('.accountPopover[data-panel-style=\'tonal\'] .option:hover:not(:disabled):not([data-selected]) { background: var(--go-elevated-hover); }')
+    expect(analyticsCss).toMatch(/\.modelRow\[data-focused='true'\]\s+th\.stickyCol\s*\{\s*background:\s*var\(--go-surface-hover\)/)
+  })
+
   it('publishes every internal derived variable without fetching fonts', () => {
-    const style = themeStyle(GO_THEME_TOKENS.native.light) as Record<string, string>
+    const style = themeStyle(GO_THEME_TOKENS.light) as Record<string, string>
     const expected = [
       '--go-bg', '--go-surface', '--go-surface-2', '--go-border', '--go-border-strong',
-      '--go-text', '--go-muted', '--go-accent', '--go-accent-2', '--go-accent-soft', '--go-quota-monthly', '--go-on-accent',
-      '--go-cache-read', '--go-cache-write',
+      '--go-text', '--go-muted', '--go-accent', '--go-activity', '--go-accent-soft',
+      '--go-on-accent',
+      '--go-model-0', '--go-model-1', '--go-model-2', '--go-model-3', '--go-model-4', '--go-model-5',
+      '--go-chart-cache-read', '--go-chart-cache-focus',
       '--go-shadow', '--go-success', '--go-warning', '--go-danger',
       '--go-font', '--go-display-font', '--go-number-font', '--go-radius-small', '--go-radius-control',
       '--go-radius-pill', '--go-radius-option', '--go-radius-card', '--go-radius-popover', '--go-radius-modal', '--go-focus-width',
@@ -173,13 +365,27 @@ describe('themeStyle', () => {
       expect(style[property]).not.toContain('@import')
     }
   })
+
+  it('limits the account select appearance reset to browsers without base-select', () => {
+    const css = readFileSync(new URL('../../src/client/AccountSelect.module.css', import.meta.url), 'utf8')
+    const fallback = /@supports not \(appearance: base-select\)\s*\{\s*\.root select\s*\{[^}]*\}\s*\}/
+    expect(css.match(fallback)?.[0]).toContain('appearance: none')
+    expect(css.replace(fallback, '')).not.toMatch(/appearance:\s*none/)
+  })
+
+  it('keeps native select option fallback and avoids overriding host Tag internals', () => {
+    const selectCss = readFileSync(new URL('../../src/client/Select.module.css', import.meta.url), 'utf8')
+    const modelsCss = readFileSync(new URL('../../src/client/settings/Models.module.css', import.meta.url), 'utf8')
+    expect(selectCss.split('@supports')[0]).toContain('.picker option')
+    expect(modelsCss).not.toMatch(/\.budget(?:Tags\s+|SummaryTag)\[data-tone=/)
+  })
 })
 
 describe('quota bar tracks', () => {
   const tracks: ReadonlyArray<readonly [string, readonly string[]]> = [
     ['settings/Accounts.module.css', ['.accountBar', '.accountUsage progress']],
     ['usage/AnalyticsDialog.module.css', ['.quotaWindow progress']],
-    ['usage/UsagePill.module.css', ['.win progress', '.miniProgress']],
+    ['usage/UsagePill.module.css', ['.win progress:where(:not(.srOnly))', '.miniProgress']],
     ['usage/SidebarQuota.module.css', ['.sidebarQuotaLine progress', '.sidebarCompactRow progress']],
   ]
   const clearedPseudoBars: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -194,6 +400,16 @@ describe('quota bar tracks', () => {
     const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`))
     return match ? match[1]! : null
   }
+
+  it('uses the host activity color for all periods and preserves status overrides', () => {
+    for (const [file] of tracks) {
+      const css = readFileSync(new URL(`../../src/client/${file}`, import.meta.url), 'utf8')
+      expect(css, file).toContain('var(--go-activity)')
+      expect(css, file).not.toMatch(/--go-(?:window-color|quota-(?:rolling|weekly|monthly))/)
+      expect(css, file).toContain('var(--go-warning)')
+      expect(css, file).toContain('var(--go-danger)')
+    }
+  })
 
   it('paints every quota track with the visible track token', () => {
     for (const [file, selectors] of tracks) {
@@ -271,6 +487,7 @@ describe('model split-pane scroll contract', () => {
   it('keeps the models page scrollable below the split-pane minimum', () => {
     const pageSource = readFileSync(new URL('../../src/client/pages/Page.tsx', import.meta.url), 'utf8')
     expect(pageSource).toContain('data-page-tab={tab}')
+    expect(allRuleBodies(pageCss, '.scroller')).toMatch(/overflow-y:\s*auto/)
     expect(allRuleBodies(pageCss, ".root[data-page-tab='models'] .scroller")).toMatch(/display:\s*flex/)
     expect(allRuleBodies(pageCss, ".root[data-page-tab='models'] .page")).toMatch(/flex:\s*1 1 auto/)
     expect(allRuleBodies(pageCss, ".root[data-page-tab='models'] .body")).toMatch(/display:\s*flex/)
@@ -279,11 +496,12 @@ describe('model split-pane scroll contract', () => {
       const body = allRuleBodies(pageCss, `.root[data-page-tab='models'] .${selector}`)
       expect(body, `${selector} must be shrinkable`).toMatch(/min-height:\s*0/)
     }
-    for (const selector of ['.cardModelsPage', '.cardModelsPage > .modelsBody', '.cardModelsPage .modelPanel']) {
-      const body = allRuleBodies(modelsCss, selector)
-      expect(body, `${selector} must grow from its content on the page`).toMatch(/flex:\s*1 0 auto/)
+    for (const selector of ['.cardModelsPage', '.cardModelsPage > .modelsBody', '.cardModelsPage .modelPanel', '.limitsEditor']) {
+      expect(allRuleBodies(modelsCss, selector), selector).toMatch(/flex:\s*1 0 auto/)
     }
-    expect(allRuleBodies(modelsCss, '.limitsEditor')).toMatch(/flex:\s*1 0 auto/)
+  })
+
+  it('reserves space for the split panes without sizing the page to the entire catalog', () => {
     expect(allRuleBodies(modelsCss, '.cardModelsPage .modelLayout')).toMatch(/min-height:\s*144px/)
     expect(modelsCss).toMatch(/@media\s*\(height > 480px\)\s*\{\s*@container\s*\(width > 440px\)\s*\{\s*\.cardModelsPage \.modelLayout\s*\{\s*contain:\s*size/)
   })
@@ -368,5 +586,18 @@ describe('history dialog KPI grid (#132)', () => {
     expect(block).toMatch(/\.kpis\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
     expect(analyticsCss).toMatch(/\.kpis strong\s*\{[^}]*font:\s*\d+\s+var\(--go-fs-xl\)/)
     expect(block, 'a dialog-sized rule must not depend on the viewport').not.toMatch(/\d+(?:\.\d+)?vw/)
+  })
+})
+
+describe('usage pill monthly alert alignment', () => {
+  const pillCss = readFileSync(new URL('../../src/client/usage/UsagePill.module.css', import.meta.url), 'utf8')
+
+  it('keeps monthly alerts aligned with the pill reading font and symmetric separators', () => {
+    const alert = pillCss.match(/(?:^|\n)\.monthAlert\s*\{([^}]*)\}/)
+    expect(alert, '.monthAlert rule must exist').not.toBeNull()
+    expect(alert![1]).toMatch(/font-family:\s*var\(--go-font\)/)
+    expect(alert![1]).toMatch(/font-size:\s*inherit/)
+    expect(alert![1]).toMatch(/line-height:\s*inherit/)
+    expect(pillCss).toMatch(/\.suffixSep\s*\{[^}]*margin-inline:\s*-4px/)
   })
 })

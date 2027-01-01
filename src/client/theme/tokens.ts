@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react'
-import type { OpenKodoTheme } from '../../shared/contracts.ts'
 
 export interface GoThemeTokens {
   readonly bg: string
@@ -10,12 +9,10 @@ export interface GoThemeTokens {
   readonly text: string
   readonly muted: string
   readonly accent: string
-  readonly accent2: string
-  readonly quotaMonthly: string
+  readonly activity: string
+  readonly scheme: GoThemeScheme
   readonly accentSoft: string
   readonly onAccent: string
-  readonly cacheRead: string
-  readonly cacheWrite: string
   readonly shadow: string
   readonly success: string
   readonly warning: string
@@ -37,40 +34,23 @@ export interface GoThemeTokens {
 
 export type GoThemeScheme = 'dark' | 'light'
 
-const CLASSIC_FONT = '"Anthropic Sans Web", "Anthropic Sans", "Styrene B", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
-const CLASSIC_DISPLAY_FONT = '"Anthropic Serif Web", "Anthropic Serif", "Tiempos Text", Charter, "Songti SC", "Noto Serif SC", SimSun, Georgia, serif'
-const CLASSIC_NUMBER_FONT = '"Anthropic Mono Web", "Anthropic Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace'
 const NATIVE_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
 const NATIVE_NUMBER_FONT = '"SFMono-Regular", Consolas, "Liberation Mono", monospace'
 
 export const QUOTA_TRACK_PERCENT = 18
 
-export const GO_THEME_FALLBACKS: Record<GoThemeScheme, GoThemeTokens> = {
-  dark: {
-    bg: '#242422', surface: '#2d2c29', surface2: '#353430', border: '#49473f', borderStrong: '#8a877d',
-    text: '#eceae3', muted: '#b7b4a8', accent: '#e7a18a', accent2: '#b09a87',
-    accentSoft: '#49342b', quotaMonthly: '#b09a87', onAccent: '#382017', cacheRead: '#8f8678', cacheWrite: '#a5aa8c',
-    shadow: '0 18px 48px #00000040', success: '#9bc6a7', warning: '#d6b274', danger: '#e6a09c',
-    font: CLASSIC_FONT, displayFont: CLASSIC_DISPLAY_FONT, numberFont: CLASSIC_NUMBER_FONT,
-    radiusSmall: '4px', radiusControl: '8px', radiusPill: '99px', radiusOption: '6px', radiusCard: '10px', radiusPopover: '12px', radiusModal: '14px',
-    focusWidth: '2px', displayWeight: '400', displayTracking: '-.025em',
-  },
-  light: {
-    bg: '#faf9f5', surface: '#fffefb', surface2: '#f0eee7', border: '#dedbd2', borderStrong: '#736f66',
-    text: '#30312e', muted: '#6b6a61', accent: '#a94e35', accent2: '#8a735f',
-    accentSoft: '#f5e7df', quotaMonthly: '#8a735f', onAccent: '#ffffff', cacheRead: '#8a7766', cacheWrite: '#787c6b',
-    shadow: '0 18px 48px #28261b18', success: '#38654c', warning: '#8c6526', danger: '#a83e42',
-    font: CLASSIC_FONT, displayFont: CLASSIC_DISPLAY_FONT, numberFont: CLASSIC_NUMBER_FONT,
-    radiusSmall: '4px', radiusControl: '8px', radiusPill: '99px', radiusOption: '6px', radiusCard: '10px', radiusPopover: '12px', radiusModal: '14px',
-    focusWidth: '2px', displayWeight: '400', displayTracking: '-.025em',
-  },
-}
+// Series order: input, output, cache write, then three additional model colors.
+const CHART_PALETTES = {
+  light: { series: ['#4176e6', '#17bcae', '#ffa354', '#8275f5', '#ee739e', '#3989a4'], read: '#9eafc7', focus: '#758eaf' },
+  dark: { series: ['#7aaaff', '#4ed17e', '#f7ad31', '#a78bfa', '#fa91b5', '#52cbe0'], read: '#5987b5', focus: '#75a1cf' },
+} as const
 
 export const NATIVE_THEME_FALLBACKS: Record<GoThemeScheme, GoThemeTokens> = {
   dark: {
     bg: '#0f0f0f', surface: '#212123', surface2: '#292929', border: '#3c3c3d', borderStrong: '#808288',
-    text: '#f5f5f5', muted: '#a2a4a6', accent: '#7aaaff', accent2: '#4ed17e',
-    accentSoft: '#1c2b45', quotaMonthly: '#a78bfa', onAccent: '#0f0f0f', cacheRead: '#a2a4a6', cacheWrite: '#f7ad31',
+    text: '#f5f5f5', muted: '#a2a4a6', accent: '#7aaaff', activity: '#7aaaff',
+    accentSoft: '#1c2b45',
+    scheme: 'dark', onAccent: '#0f0f0f',
     shadow: '0 18px 48px #00000066', success: '#4ed17e', warning: '#f7ad31', danger: '#f87171',
     font: NATIVE_FONT, displayFont: NATIVE_FONT, numberFont: NATIVE_NUMBER_FONT,
     radiusSmall: '4px', radiusControl: '8px', radiusPill: '8px', radiusOption: '8px', radiusCard: '12px', radiusPopover: '12px', radiusModal: '16px',
@@ -78,8 +58,9 @@ export const NATIVE_THEME_FALLBACKS: Record<GoThemeScheme, GoThemeTokens> = {
   },
   light: {
     bg: '#fafafa', surface: '#ffffff', surface2: '#f5f5f5', border: '#e5e5e5', borderStrong: '#7f8287',
-    text: '#292929', muted: '#65676b', accent: '#4176e6', accent2: '#2f7d4f',
-    accentSoft: '#edf3fe', quotaMonthly: '#7c5ce6', onAccent: '#ffffff', cacheRead: '#65676b', cacheWrite: '#9a5b07',
+    text: '#292929', muted: '#65676b', accent: '#4176e6', activity: '#4176e6',
+    accentSoft: '#edf3fe',
+    scheme: 'light', onAccent: '#ffffff',
     shadow: '0 18px 48px #00000026', success: '#2f7d4f', warning: '#9a5b07', danger: '#b4232d',
     font: NATIVE_FONT, displayFont: NATIVE_FONT, numberFont: NATIVE_NUMBER_FONT,
     radiusSmall: '4px', radiusControl: '8px', radiusPill: '8px', radiusOption: '8px', radiusCard: '12px', radiusPopover: '12px', radiusModal: '16px',
@@ -94,16 +75,14 @@ function nativeTheme(scheme: GoThemeScheme): GoThemeTokens {
     surface: `var(--dsw-alias-bg-layer-1, ${fallback.surface})`,
     surface2: `var(--dsw-alias-bg-layer-2, ${fallback.surface2})`,
     border: `var(--dsw-alias-border-l1, ${fallback.border})`,
-    borderStrong: fallback.borderStrong,
+    borderStrong: `var(--dsw-alias-label-tertiary, ${fallback.borderStrong})`,
     text: `var(--dsw-alias-label-primary, ${fallback.text})`,
     muted: `var(--dsw-alias-label-secondary, ${fallback.muted})`,
     accent: `var(--dsw-alias-brand-primary, ${fallback.accent})`,
-    accent2: fallback.accent2,
-    quotaMonthly: fallback.quotaMonthly,
+    activity: `var(--dsw-alias-state-business-primary, ${fallback.activity})`,
+    scheme,
     accentSoft: `color-mix(in srgb, var(--dsw-alias-brand-primary, ${fallback.accent}) 16%, var(--dsw-alias-bg-base, ${fallback.bg}))`,
     onAccent: `var(--dsw-alias-bg-base, ${fallback.onAccent})`,
-    cacheRead: fallback.cacheRead,
-    cacheWrite: fallback.cacheWrite,
     shadow: `var(--dsw-elevation-prominent, ${fallback.shadow})`,
     success: `var(--dsw-alias-state-success-primary, ${fallback.success})`,
     warning: `var(--dsw-alias-state-warn-primary, ${fallback.warning})`,
@@ -124,91 +103,80 @@ function nativeTheme(scheme: GoThemeScheme): GoThemeTokens {
   }
 }
 
-export const GO_THEME_TOKENS: Record<OpenKodoTheme, Record<GoThemeScheme, GoThemeTokens>> = {
-  native: { dark: nativeTheme('dark'), light: nativeTheme('light') },
-  classic: { dark: GO_THEME_FALLBACKS.dark, light: GO_THEME_FALLBACKS.light },
+export const GO_THEME_TOKENS: Record<GoThemeScheme, GoThemeTokens> = {
+  dark: nativeTheme('dark'),
+  light: nativeTheme('light'),
 }
-
-const tokenSchemes = new WeakMap<GoThemeTokens, GoThemeScheme>([
-  [GO_THEME_FALLBACKS.dark, 'dark'],
-  [GO_THEME_FALLBACKS.light, 'light'],
-  [NATIVE_THEME_FALLBACKS.dark, 'dark'],
-  [NATIVE_THEME_FALLBACKS.light, 'light'],
-  [GO_THEME_TOKENS.native.dark, 'dark'],
-  [GO_THEME_TOKENS.native.light, 'light'],
-])
 
 const themeStyleCache = new WeakMap<GoThemeTokens, CSSProperties>()
 
 export function themeStyle(tokens: GoThemeTokens): CSSProperties {
   let style = themeStyleCache.get(tokens)
   if (style) return style
-  const scheme = tokenSchemes.get(tokens) ?? (tokens.bg.trim().toLowerCase().startsWith('#f') ? 'light' : 'dark')
-  const dark = scheme === 'dark'
+  const chart = CHART_PALETTES[tokens.scheme]
+  // DSH dark maps bg-module-platform to the same #353638 as bg-layer-3 (brightest layer),
+  // whereas light uses it as a recessed well. Keep dark sunken between bg and surface,
+  // panel backdrops on layer-1, and segmented tracks translucent so they adapt to any host surface.
+  const dark = tokens.scheme === 'dark'
+  const platform = `var(--dsw-alias-bg-module-platform, ${tokens.surface2})`
+  const elevated = `var(--dsw-alias-bg-layer-3, ${dark ? `color-mix(in srgb, ${tokens.surface2} 94%, #ffffff)` : tokens.surface})`
+  const hover = `var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, ${tokens.text} ${dark ? 8 : 6}%, transparent))`
+  const active = `var(--dsw-alias-interactive-bg-active, color-mix(in srgb, ${tokens.text} ${dark ? 14 : 10}%, transparent))`
   style = {
+    // DSH supplies three chart aliases. Keep separate series for additional models.
+    '--go-model-0': `var(--dsw-alias-chart-messages, ${chart.series[0]})`,
+    '--go-model-1': `var(--dsw-alias-chart-tools, ${chart.series[1]})`,
+    '--go-model-2': `var(--dsw-static-amber-400, ${chart.series[2]})`,
+    '--go-model-3': `var(--dsw-static-green-400, ${chart.series[3]})`,
+    '--go-model-4': chart.series[4],
+    '--go-model-5': chart.series[5],
+    '--go-chart-cache-read': `var(--dsw-alias-chart-system, ${chart.read})`,
+    '--go-chart-cache-focus': `var(--dsw-alias-label-tertiary, ${chart.focus})`,
     '--go-bg': tokens.bg,
     '--go-surface': tokens.surface,
     '--go-surface-2': tokens.surface2,
-    '--go-surface-sunken': dark
-      ? `color-mix(in srgb, ${tokens.bg} 55%, ${tokens.surface})`
-      : `color-mix(in srgb, ${tokens.surface2} 95%, #000000)`,
-    '--go-surface-panel': dark
-      ? `color-mix(in srgb, ${tokens.bg} 40%, ${tokens.surface})`
-      : `color-mix(in srgb, ${tokens.bg} 65%, ${tokens.surface2})`,
-    '--go-surface-drawer': dark
-      ? `color-mix(in srgb, ${tokens.surface} 80%, ${tokens.bg})`
-      : tokens.surface2,
-    '--go-surface-elevated': dark
-      ? `color-mix(in srgb, ${tokens.surface} 45%, ${tokens.surface2})`
-      : `color-mix(in srgb, ${tokens.surface} 40%, #ffffff)`,
-    '--go-surface-3': dark
-      ? `color-mix(in srgb, ${tokens.surface2} 95%, #ffffff)`
-      : `color-mix(in srgb, ${tokens.surface} 45%, ${tokens.surface2})`,
-    '--go-segment-track': 'var(--go-surface-sunken)',
-    '--go-segment-selected': 'var(--go-surface-3)',
-    '--go-hover': 'var(--go-surface-2)',
-    '--go-elevated-hover': 'var(--go-surface-3)',
-    '--go-settings-stroke': 'var(--go-border)',
-    '--go-settings-fill': 'var(--go-surface)',
+    '--go-settings-fill': `var(--dsw-alias-settings-card-fill, ${tokens.surface})`,
+    '--go-settings-stroke': `var(--dsw-alias-settings-card-stroke, ${tokens.border})`,
+    '--go-surface-sunken': dark ? `color-mix(in srgb, ${tokens.bg} 55%, ${tokens.surface})` : platform,
+    '--go-surface-panel': dark ? tokens.surface : `var(--dsw-alias-bg-module-platform, ${tokens.bg})`,
+    '--go-surface-drawer': tokens.surface2,
+    '--go-surface-elevated': elevated,
+    '--go-surface-3': elevated,
+    '--go-hover': hover,
+    '--go-active': active,
+    '--go-surface-hover': `color-mix(in srgb, ${tokens.text} 6%, ${tokens.surface})`,
+    '--go-elevated-hover': `color-mix(in srgb, ${tokens.text} 7%, ${elevated})`,
+    '--go-segment-track': hover,
+    '--go-segment-selected': dark ? active : elevated,
     '--go-border': tokens.border,
-    '--go-border-subtle': `color-mix(in srgb, ${tokens.border} 60%, transparent)`,
+    '--go-border-subtle': tokens.border,
     '--go-border-strong': tokens.borderStrong,
-    '--go-border-elevated': dark
-      ? `color-mix(in srgb, ${tokens.borderStrong} 52%, ${tokens.border})`
-      : `color-mix(in srgb, ${tokens.borderStrong} 40%, ${tokens.border})`,
-    '--go-highlight': dark
-      ? 'color-mix(in srgb, #ffffff 7%, transparent)'
-      : 'color-mix(in srgb, #ffffff 80%, transparent)',
-    '--go-highlight-soft': dark
-      ? 'color-mix(in srgb, #ffffff 4%, transparent)'
-      : 'color-mix(in srgb, #ffffff 60%, transparent)',
-    '--go-card-shadow': dark ? 'inset 0 1px 0 var(--go-highlight-soft)' : '0 1px 2px #0000000b',
-    '--go-tile-shadow': dark ? 'inset 0 1px 0 var(--go-highlight), 0 1px 3px #00000033' : '0 1px 3px #00000012',
+    '--go-border-elevated': `var(--dsw-alias-border-l2, ${tokens.border})`,
     '--go-text': tokens.text,
     '--go-muted': tokens.muted,
-    '--go-muted-soft': `color-mix(in srgb, ${tokens.muted} 86%, ${tokens.surface})`,
+    '--go-muted-soft': `var(--dsw-alias-label-tertiary, ${tokens.muted})`,
     '--go-accent': tokens.accent,
-    '--go-accent-2': tokens.accent2,
-    '--go-quota-monthly': tokens.quotaMonthly,
+    '--go-activity': tokens.activity,
     '--go-accent-soft': tokens.accentSoft,
     '--go-on-accent': tokens.onAccent,
-    '--go-cache-read': tokens.cacheRead,
-    '--go-cache-write': tokens.cacheWrite,
     '--go-shadow': tokens.shadow,
     '--go-success': tokens.success,
     '--go-warning': tokens.warning,
-    '--go-warning-text': 'var(--go-warning)',
     '--go-danger': tokens.danger,
+    // Small status labels need more contrast than the host's indicator fills.
+    '--go-warning-text': `color-mix(in srgb, ${tokens.warning} ${tokens.scheme === 'light' ? 52 : 90}%, ${tokens.text})`,
     '--go-font': tokens.font,
     '--go-display-font': tokens.displayFont,
     '--go-number-font': tokens.numberFont,
-    '--go-fs-2xs': '11px',
-    '--go-fs-xs': '12px',
-    '--go-fs-sm': '13px',
-    '--go-fs-md': '15px',
-    '--go-fs-lg': '18px',
-    '--go-fs-xl': '24px',
-    '--go-fs-2xl': '28px',
+    // Keep compact controls readable when DSH scales conversation text.
+    '--go-font-size': 'clamp(13px, var(--dsh-content-font-size, 14px), 18px)',
+    '--go-fs-2xs': 'max(11px, calc(var(--go-font-size) - 3px))',
+    '--go-fs-xs': 'calc(var(--go-font-size) - 2px)',
+    '--go-fs-sm': 'calc(var(--go-font-size) - 1px)',
+    '--go-fs-md': 'calc(var(--go-font-size) + 1px)',
+    '--go-fs-lg': 'calc(var(--go-font-size) + 4px)',
+    '--go-fs-xl': 'calc(var(--go-font-size) + 10px)',
+    '--go-fs-2xl': 'calc(var(--go-font-size) + 14px)',
     '--go-radius-small': tokens.radiusSmall,
     '--go-radius-control': tokens.radiusControl,
     '--go-radius-pill': tokens.radiusPill,

@@ -1,7 +1,13 @@
-import { clampPercent, windowTone, worstTone } from '../../shared/formatters.ts'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { clampPercent, usedPercent, windowTone, worstTone } from '../../shared/formatters.ts'
 import shared from './UsagePill.module.css'
 import css from './UsageTrigger.module.css'
-import type { UsagePillStyle, UsageWindow } from '../../shared/contracts.ts'
+import {
+  DEFAULT_USAGE_PILL_MONTHLY_BORDER,
+  type UsagePillMonthlyBorderMode,
+  type UsagePillStyle,
+  type UsageWindow,
+} from '../../shared/contracts.ts'
 import { usageLevel } from './usage-shared.tsx'
 
 function ringArc(radius: number, percent: number): { c: string; offset: string } {
@@ -39,12 +45,12 @@ function ConcentricRings({ rolling, weekly, size = 18 }: {
     <circle cx={center} cy={center} r={outerR} className={css.ringTrack} strokeWidth={2} />
     {rolling !== undefined && (rolling.percent > 0 || rolling.status === 'rate-limited')
       ? <circle cx={center} cy={center} r={outerR} className={css.ringArc} data-role="rolling"
-        data-level={rolling ? windowTone(rolling) : undefined} strokeWidth={2} strokeDasharray={outer.c} strokeDashoffset={outer.offset} />
+        data-level={windowTone(rolling)} strokeWidth={2} strokeDasharray={outer.c} strokeDashoffset={outer.offset} />
       : null}
     <circle cx={center} cy={center} r={innerR} className={css.ringTrack} strokeWidth={2} />
     {weekly !== undefined && (weekly.percent > 0 || weekly.status === 'rate-limited')
       ? <circle cx={center} cy={center} r={innerR} className={css.ringArc} data-role="weekly"
-        data-level={weekly ? windowTone(weekly) : undefined} strokeWidth={2} strokeDasharray={inner.c} strokeDashoffset={inner.offset} />
+        data-level={windowTone(weekly)} strokeWidth={2} strokeDasharray={inner.c} strokeDashoffset={inner.offset} />
       : null}
   </svg>
 }
@@ -68,6 +74,10 @@ function LimitMark({ window }: { window: UsageWindow }) {
   return window.status === 'rate-limited' ? <span className={css.limitMark} aria-hidden="true">!</span> : null
 }
 
+function valueText(window: UsageWindow | undefined) {
+  return window ? <>{window.percent}%<LimitMark window={window} /></> : '—'
+}
+
 function UsageTriggerSuffix({ monthly, monthShort, stale, staleLabel, fallback, fallbackLabel, accountName }: Pick<
   UsageTriggerContentProps, 'monthly' | 'monthShort' | 'stale' | 'staleLabel' | 'fallback' | 'fallbackLabel' | 'accountName'
 >) {
@@ -84,6 +94,96 @@ function UsageTriggerSuffix({ monthly, monthShort, stale, staleLabel, fallback, 
   </>
 }
 
+function monthlyBorderPath(width: number, height: number, stroke: number, radius: number): string {
+  const inset = stroke / 2
+  const x = inset
+  const y = inset
+  const w = width - stroke
+  const h = height - stroke
+  if (w <= 0 || h <= 0) return ''
+  const r = Math.max(0.01, Math.min(radius - stroke / 2, w / 2, h / 2))
+  const n = (value: number): number => Number(value.toFixed(2))
+  return [
+    `M ${n(x + w / 2)} ${n(y)}`,
+    `L ${n(x + r)} ${n(y)}`,
+    `A ${n(r)} ${n(r)} 0 0 0 ${n(x)} ${n(y + r)}`,
+    `L ${n(x)} ${n(y + h - r)}`,
+    `A ${n(r)} ${n(r)} 0 0 0 ${n(x + r)} ${n(y + h)}`,
+    `L ${n(x + w - r)} ${n(y + h)}`,
+    `A ${n(r)} ${n(r)} 0 0 0 ${n(x + w)} ${n(y + h - r)}`,
+    `L ${n(x + w)} ${n(y + r)}`,
+    `A ${n(r)} ${n(r)} 0 0 0 ${n(x + w - r)} ${n(y)}`,
+    'Z',
+  ].join(' ')
+}
+
+export function MonthlyBorder({ monthly, active, track, measureKey }: {
+  monthly?: UsageWindow
+  active: boolean
+  track: boolean
+  measureKey?: string
+}) {
+  const ref = useRef<SVGSVGElement>(null)
+  const [size, setSize] = useState<{ width: number; height: number; radius: number | null }>({
+    width: 0,
+    height: 0,
+    radius: null,
+  })
+  const percent = monthly ? usedPercent(monthly) : 0
+  const visible = Boolean(active && monthly && (track || percent > 0))
+  const measure = useCallback(() => {
+    const node = ref.current
+    if (!node) return
+    const target = node.parentElement?.querySelector<HTMLElement>('[data-pill-style]') ?? node
+    const rect = target.getBoundingClientRect()
+    const width = Math.round(rect.width * 100) / 100
+    const height = Math.round(rect.height * 100) / 100
+    if (width <= 0 || height <= 0) return
+    const computed = getComputedStyle(target)
+    const parsed = Number.parseFloat(computed.borderTopLeftRadius)
+    const radius = Number.isFinite(parsed) ? parsed : Math.min(width, height) / 2
+    setSize(previous => previous.width === width && previous.height === height && previous.radius === radius
+      ? previous : { width, height, radius })
+  }, [])
+  useLayoutEffect(() => {
+    if (!visible) return
+    const node = ref.current
+    if (!node) return
+    const target = node.parentElement?.querySelector<HTMLElement>('[data-pill-style]') ?? node
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
+    if (observer) {
+      try {
+        observer.observe(target, { box: 'border-box' })
+      } catch {
+        observer.observe(target)
+      }
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [visible, measure])
+  useLayoutEffect(() => {
+    if (visible) measure()
+  }, [visible, track, measureKey, measure])
+  if (!visible || !monthly) return null
+  const width = size.width > 0 ? size.width : 120
+  const height = size.height > 0 ? size.height : 28
+  const radius = size.radius ?? Math.min(width, height) / 2
+  const trackPath = monthlyBorderPath(width, height, 1, radius)
+  const progressPath = monthlyBorderPath(width, height, 1.5, radius)
+  if (!progressPath || !trackPath) return null
+  const showGhostTrack = !track && percent > 0
+  return <svg ref={ref} className={css.monthlyBorder} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    {track || showGhostTrack
+      ? <path className={css.monthlyTrack} data-ghost={showGhostTrack ? 'true' : undefined} d={trackPath} pathLength={100} />
+      : null}
+    {percent > 0 ? <path className={css.monthlyProgress} d={progressPath} pathLength={100}
+      data-level={windowTone(monthly)} strokeDasharray={`${percent} 100`} /> : null}
+  </svg>
+}
+
 export function UsageTriggerContent(props: UsageTriggerContentProps) {
   const { style, rolling, weekly, monthly, rollingShort, weekShort, stale, fallback } = props
   const tone = worstTone(rolling, weekly, monthly)
@@ -93,9 +193,9 @@ export function UsageTriggerContent(props: UsageTriggerContentProps) {
     return <>
       <ConcentricRings rolling={rolling} weekly={weekly} />
       <span className={css.reading} data-stale={stale ? '' : undefined}>
-        <span className={shared.valTone} data-level={rolling ? windowTone(rolling) : undefined}>{rolling ? <>{rolling ? <>{rolling.percent}%<LimitMark window={rolling} /></> : '—'}</> : '—'}</span>
+        <span className={shared.valTone} data-level={rolling ? windowTone(rolling) : undefined}>{valueText(rolling)}</span>
         <span className={shared.sep}> / </span>
-        <span className={shared.valTone} data-level={weekly ? windowTone(weekly) : undefined}>{weekly ? <>{weekly ? <>{weekly.percent}%<LimitMark window={weekly} /></> : '—'}</> : '—'}</span>
+        <span className={shared.valTone} data-level={weekly ? windowTone(weekly) : undefined}>{valueText(weekly)}</span>
       </span>
       {suffix}
     </>
@@ -106,14 +206,14 @@ export function UsageTriggerContent(props: UsageTriggerContentProps) {
         <span className={css.ringItem}>
           {rolling ? <MiniRing window={rolling} role="rolling" /> : null}
           <span className={`${css.reading} ${shared.valTone}`} data-level={rolling ? windowTone(rolling) : undefined}>
-            {rolling ? <>{rolling ? <>{rolling.percent}%<LimitMark window={rolling} /></> : '—'}</> : '—'}
+            {valueText(rolling)}
           </span>
         </span>
         <span className={shared.sep}>·</span>
         <span className={css.ringItem}>
           {weekly ? <MiniRing window={weekly} role="weekly" /> : null}
           <span className={`${css.reading} ${shared.valTone}`} data-level={weekly ? windowTone(weekly) : undefined}>
-            {weekly ? <>{weekly ? <>{weekly.percent}%<LimitMark window={weekly} /></> : '—'}</> : '—'}
+            {valueText(weekly)}
           </span>
         </span>
       </span>
@@ -127,20 +227,20 @@ export function UsageTriggerContent(props: UsageTriggerContentProps) {
           <span className={css.barMeta}>
             <span className={shared.unit}>{rollingShort}</span>
             <span className={`${css.barVal} ${shared.valTone}`} data-level={rolling ? windowTone(rolling) : undefined}>
-              {rolling ? <>{rolling ? <>{rolling.percent}%<LimitMark window={rolling} /></> : '—'}</> : '—'}
+              {valueText(rolling)}
             </span>
           </span>
-          <progress className={[shared.miniProgress, shared.progressRolling, usageLevel(rolling ?? PREVIEW_WINDOWS.rolling)].filter(Boolean).join(' ')}
+          <progress className={[shared.miniProgress, usageLevel(rolling ?? PREVIEW_WINDOWS.rolling)].filter(Boolean).join(' ')}
             max={100} value={clampPercent(rolling?.percent ?? 0)} aria-hidden="true" />
         </span>
         <span className={css.barItem} data-kind="weekly">
           <span className={css.barMeta}>
             <span className={shared.unit}>{weekShort}</span>
             <span className={`${css.barVal} ${shared.valTone}`} data-level={weekly ? windowTone(weekly) : undefined}>
-              {weekly ? <>{weekly ? <>{weekly.percent}%<LimitMark window={weekly} /></> : '—'}</> : '—'}
+              {valueText(weekly)}
             </span>
           </span>
-          <progress className={[shared.miniProgress, shared.progressWeekly, usageLevel(weekly ?? PREVIEW_WINDOWS.weekly)].filter(Boolean).join(' ')}
+          <progress className={[shared.miniProgress, usageLevel(weekly ?? PREVIEW_WINDOWS.weekly)].filter(Boolean).join(' ')}
             max={100} value={clampPercent(weekly?.percent ?? 0)} aria-hidden="true" />
         </span>
       </span>
@@ -161,7 +261,9 @@ export function UsageTriggerContent(props: UsageTriggerContentProps) {
       <span className={css.fillTrack} aria-hidden="true">
         <span className={css.fillBar} data-level={rolling ? windowTone(rolling) : undefined} style={{ width: `${clampPercent(rolling?.percent ?? 0)}%` }} />
       </span>
-      <span className={css.fillBottom} data-level={weekly ? windowTone(weekly) : undefined} style={{ width: `${clampPercent(weekly?.percent ?? 0)}%` }} aria-hidden="true" />
+      <span className={css.fillBottomTrack} aria-hidden="true">
+        <span className={css.fillBottom} data-level={weekly ? windowTone(weekly) : undefined} style={{ width: `${clampPercent(weekly?.percent ?? 0)}%` }} />
+      </span>
       <span className={css.fillContent}>{reading}</span>
     </>
   }
@@ -174,10 +276,11 @@ const PREVIEW_WINDOWS = {
 }
 
 export function UsageTriggerPreview({
-  style, border, rollingShort, weekShort, monthShort, rolling, weekly, monthly, accountName, className,
+  style, border, monthlyBorder = DEFAULT_USAGE_PILL_MONTHLY_BORDER, rollingShort, weekShort, monthShort, rolling, weekly, monthly, accountName, className, measureKey,
 }: {
   style: UsagePillStyle
   border: boolean
+  monthlyBorder?: UsagePillMonthlyBorderMode
   rollingShort: string
   weekShort: string
   monthShort?: string
@@ -186,18 +289,29 @@ export function UsageTriggerPreview({
   monthly?: UsageWindow
   accountName?: string
   className?: string
+  measureKey?: string
 }) {
-  return <span className={[shared.trigger, !border ? shared.borderless : undefined, className].filter(Boolean).join(' ')}
-    data-pill-style={style} data-pill-border={String(border)}>
-    <UsageTriggerContent
-      style={style}
-      rolling={rolling ?? PREVIEW_WINDOWS.rolling}
-      weekly={weekly ?? PREVIEW_WINDOWS.weekly}
-      monthly={monthly}
-      rollingShort={rollingShort}
-      weekShort={weekShort}
-      monthShort={monthShort}
-      accountName={accountName}
-    />
+  const monthlyUsed = monthly ? usedPercent(monthly) : 0
+  const monthlyBorderActive = Boolean(monthly && monthlyBorder !== 'off'
+    && (monthlyBorder === 'always' || monthlyUsed > 50))
+  const monthlyStrokeDrawn = Boolean(monthlyBorderActive && (border || monthlyUsed > 0))
+  return <span className={css.previewFrame}>
+    <span className={[shared.trigger, !border ? shared.borderless : undefined, className].filter(Boolean).join(' ')}
+      data-pill-style={style} data-pill-border={String(border)}
+      data-monthly-border={monthlyBorderActive ? '' : undefined}
+      data-monthly-stroke={monthlyStrokeDrawn ? '' : undefined}>
+      <UsageTriggerContent
+        style={style}
+        rolling={rolling ?? PREVIEW_WINDOWS.rolling}
+        weekly={weekly ?? PREVIEW_WINDOWS.weekly}
+        monthly={monthly}
+        rollingShort={rollingShort}
+        weekShort={weekShort}
+        monthShort={monthShort}
+        accountName={accountName}
+      />
+    </span>
+    <MonthlyBorder monthly={monthly} active={monthlyBorderActive} track={border}
+      measureKey={`${style}:${String(border)}:${measureKey ?? ''}`} />
   </span>
 }

@@ -3,8 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import {
-  accountsOf, isValidAccountApiKey, ownsAccountCredential, previewRefOf,
-  type AccountCommand, type GoAccount, type GoUsage, type OpenKodoSettings, type AccountPoolStatus,
+  accountModeOf, enabledAccounts, visibleAccounts, type AccountMode, isValidAccountApiKey, ownsAccountCredential, previewRefOf, type AccountCommand, type GoAccount, type GoUsage, type OpenKodoSettings, type AccountPoolStatus,
 } from '../../shared/contracts.ts'
 import type { SharedUsageStore } from '../usage/usage-store.ts'
 import { createAccountActions, type ExecuteAccountCommand } from './account-actions.ts'
@@ -29,6 +28,7 @@ export interface GoAccountView extends GoAccount {
 
 export interface GoAccountsState {
   entries: readonly GoAccountView[]
+  mode: AccountMode
   activeRef: string
   pool?: AccountPoolStatus
   busy: boolean
@@ -81,7 +81,7 @@ export class SectionAccounts {
   state(): GoAccountsState {
     const config = this.scope.getSnapshot().value ?? {}
     return {
-      entries: accountsOf(config).map(account => {
+      entries: visibleAccounts(config).map(account => {
         const meta = this.accountRows.get(account.apiKeyEnv)
         if (!meta?.configured || account.enabled === false) return { ...account, ...meta }
         const { reading, failure, stale, refreshing } = this.services.usage.getSnapshot(account.apiKeyEnv)
@@ -92,6 +92,7 @@ export class SectionAccounts {
           ...(failure?.message ? { problem: failure.message } : {}),
         }
       }),
+      mode: accountModeOf(config),
       activeRef: previewRefOf(config),
       ...(this.poolStatus ? { pool: this.poolStatus } : {}),
       busy: this.accountBusy, blocked: this.blocked(), refreshing: this.accountRefreshing, failure: this.accountFailure,
@@ -100,13 +101,15 @@ export class SectionAccounts {
 
   sync(): void {
     const config = this.scope.getSnapshot().value ?? {}
-    const accounts = accountsOf(config)
+    const accounts = visibleAccounts(config)
     const identity = JSON.stringify([
       accounts.map(account => [account.id, account.apiKeyEnv, account.enabled !== false]),
-      config.baseURL,
+      accountModeOf(config), config.singleAccountId, config.baseURL,
       config.proxyURL,
     ])
     if (identity === this.accountsIdentity) return
+    this.poolRequest++
+    this.cancelPoolRetry()
     this.poolStatus = undefined
     this.accountsIdentity = identity
     this.accountEpoch++
@@ -118,8 +121,10 @@ export class SectionAccounts {
   refreshCredential(ref: string): void {
     if (this.disposed) return
     if (this.replacing === ref) this.replacing = undefined
-    if (!accountsOf(this.scope.getSnapshot().value ?? {}).some(account => account.apiKeyEnv === ref)) return
+    if (!visibleAccounts(this.scope.getSnapshot().value ?? {}).some(account => account.apiKeyEnv === ref)) return
     this.accountEpoch++
+    this.poolRequest++
+    this.cancelPoolRetry()
     this.accountRows.delete(ref)
     this.services.usage.invalidate(ref)
     this.poolStatus = undefined
@@ -132,7 +137,7 @@ export class SectionAccounts {
     this.accountsLoaded = true
     this.refreshPool()
     const epoch = ++this.accountEpoch
-    const accounts = [...accountsOf(this.scope.getSnapshot().value ?? {})]
+    const accounts = [...visibleAccounts(this.scope.getSnapshot().value ?? {})]
     this.accountRefreshing = true
     this.publish()
     try {
@@ -172,7 +177,8 @@ export class SectionAccounts {
     const request = ++this.poolRequest
     this.cancelPoolRetry()
     const config = this.scope.getSnapshot().value ?? {}
-    const accounts = accountsOf(config)
+    const enabled = new Set(enabledAccounts(config).map(account => account.id))
+    const accounts = visibleAccounts(config).map(account => ({ ...account, enabled: enabled.has(account.id) }))
     const delays = [150, 500, 1200]
     const read = async (attempt: number): Promise<void> => {
       try {
@@ -189,8 +195,12 @@ export class SectionAccounts {
         const matching = expected && shallowEqual(pool.eligibleRefs, expected)
         this.poolStatus = matching ? pool : undefined
         this.publish()
-        if (delay !== undefined && (!matching || pool.accounts.some((row, i) => row.state === 'unknown' && accounts[i]?.enabled !== false))) {
-          this.poolRetry = setTimeout(() => { void read(attempt + 1) }, delay)
+        if (delay !== undefined && this.accountsLoaded && (!matching || pool.accounts.some((row, i) => row.state === 'unknown' && accounts[i]?.enabled !== false))) {
+          this.poolRetry = setTimeout(() => {
+            this.poolRetry = undefined
+            if (this.disposed || request !== this.poolRequest || !this.accountsLoaded) return
+            void read(attempt + 1)
+          }, delay)
         }
       } catch {
         if (!this.disposed && request === this.poolRequest) { this.poolStatus = undefined; this.publish() }
@@ -232,7 +242,7 @@ export class SectionAccounts {
       }
     }
     const ownsRemovedKey = command.kind === 'remove'
-      && accountsOf(this.scope.getSnapshot().value ?? {}).some(account => account.apiKeyEnv === command.ref && ownsAccountCredential(account))
+      && visibleAccounts(this.scope.getSnapshot().value ?? {}).some(account => account.apiKeyEnv === command.ref && ownsAccountCredential(account))
     this.accountBusy = true
     this.accountFailure = undefined
     this.publish()

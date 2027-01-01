@@ -54,6 +54,8 @@ export function AccountEditor({ editor, cancel, actions, t, state, disabled }: E
       {label ? <span className={css.accountEditorFor}>{label}</span> : null}
     </div>
     {editor.kind === 'remove' ? <p className={shared.hint}>{t('poolRemoveHint', { name })}</p> : null}
+    {editor.kind === 'remove' && state.mode === 'single' && editor.ref === state.activeRef
+      ? <p className={shared.failedNote}>{t('singleRemove')}</p> : null}
     {editor.kind === 'add' || editor.kind === 'rename' ? <label className={css.accountField}>{t('accountName')}
       <input className={shared.input} value={name} maxLength={80} required disabled={state.busy} autoFocus
         onChange={event => { setName(event.target.value) }} />
@@ -114,18 +116,21 @@ export function AccountDetails({ account, label, panelId, start, t, state, disab
       </div>
     </div>
     {account.enabled === false ? null : account.usage ? <div className={css.accountUsage} data-account-quotas="">
-      {USAGE_WINDOWS.filter(window => account.usage![window].status === 'ok').map(window => <div key={window} className={css.accountBentoTile}>
-        <div className={css.accountBentoTop}>
-          <span className={css.accountBentoLabel}>{t(`usage_${window}`)}</span>
-          <strong className={css.accountBentoPct}>{account.usage![window].percent}%</strong>
+      {USAGE_WINDOWS.map(window => {
+        const level = quotaLevel(account.usage![window])
+        return <div key={window} className={css.accountBentoTile}>
+          <div className={css.accountBentoTop}>
+            <span className={css.accountBentoLabel}>{t(`usage_${window}`)}</span>
+            <strong className={css.accountBentoPct} data-level={level}>{account.usage![window].percent}%</strong>
+          </div>
+          <progress data-level={level} max={100}
+            value={Math.min(100, account.usage![window].percent)}
+            aria-label={`${label} ${t(`usage_${window}`)}`} />
+          <span className={css.accountBentoReset} title={`${t('usageResets')} ${formatDateTime(account.usage![window].resetsAt, locale)}`}>
+            {t('usageResets')} {compactDateTime(account.usage![window].resetsAt, locale, t)}
+          </span>
         </div>
-        <progress data-level={quotaLevel(account.usage![window])} max={100}
-          value={Math.min(100, account.usage![window].percent)}
-          aria-label={`${label} ${t(`usage_${window}`)}`} />
-        <span className={css.accountBentoReset} title={`${t('usageResets')} ${account.usage![window].resetsAt ? formatDateTime(account.usage![window].resetsAt, locale) : t('usageResetUnknown')}`}>
-          {t('usageResets')} {compactDateTime(account.usage![window].resetsAt, locale, t)}
-        </span>
-      </div>)}
+      })}
     </div> : <p className={shared.hint}>{t(account.loading ? 'usageLoading' : 'usageUnavailable')}</p>}
   </div>
 }

@@ -22,7 +22,7 @@ import { createGoAccountRouter, GoAccountManager, GoAccountsService } from './ho
 import { accountGateway, GoAccountHealth } from './host/accounts/health.ts'
 import { installDshGoConsole } from './host/dsh-go/console.ts'
 import { installRouteSync, PLUGIN_NAME, resolveGoApiKey } from './host/route-sync.ts'
-import { accountsOf, previewRefOf, PROFILE_ENTRY_ID, SETTINGS_NAMESPACE } from './shared/contracts.ts'
+import { accountsOf, enabledAccounts, previewRefOf, PROFILE_ENTRY_ID, SETTINGS_NAMESPACE } from './shared/contracts.ts'
 import { ProxyTransport } from './host/transport.ts'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 
@@ -134,8 +134,7 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
     catalogs: async () => {
       const cfg = current()
       const list = []
-      for (const account of accountsOf(cfg)) {
-        if (account.enabled === false) continue
+      for (const account of enabledAccounts(cfg)) {
         try {
           const key = await resolveApiKey({ ...cfg, apiKeyEnv: account.apiKeyEnv })
           if (key) list.push(catalogs.forConfig(cfg, key))
@@ -161,6 +160,7 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
   }
   use(GoSessionUsageService, {
     sessions: () => ctx.get('sessions'),
+    sessionPersistence: () => (ctx as unknown as { get(name: string): unknown }).get('sessionPersistence') as never,
     priceOf,
   })
   installHostSettings(ctx)

@@ -1,5 +1,5 @@
 import type { BackoffConfig, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
-import type { GoAccount } from './accounts.ts'
+import type { AccountSettings, GoAccount } from './accounts.ts'
 
 export { validReleaseDate, type PriceMultiplier } from './pricing.ts'
 export * from './accounts.ts'
@@ -61,7 +61,29 @@ export type UsagePillStyle = typeof USAGE_PILL_STYLES[number]
 
 export const DEFAULT_USAGE_PILL_STYLE: UsagePillStyle = 'badge'
 
+export const USAGE_PANEL_STYLES = ['precision', 'tonal', 'segmented'] as const
+
+export type UsagePanelStyle = typeof USAGE_PANEL_STYLES[number]
+
+export const DEFAULT_USAGE_PANEL_STYLE: UsagePanelStyle = 'precision'
+
+export function resolveUsagePanelStyle(value: unknown): UsagePanelStyle {
+  return USAGE_PANEL_STYLES.find(style => style === value) ?? DEFAULT_USAGE_PANEL_STYLE
+}
+
 export const DEFAULT_USAGE_PILL_BORDER = true
+
+export const USAGE_PILL_MONTHLY_BORDER_MODES = ['off', 'always', 'alert'] as const
+
+export type UsagePillMonthlyBorderMode = typeof USAGE_PILL_MONTHLY_BORDER_MODES[number]
+
+export const DEFAULT_USAGE_PILL_MONTHLY_BORDER: UsagePillMonthlyBorderMode = 'alert'
+
+export function resolveUsagePillMonthlyBorder(value: unknown): UsagePillMonthlyBorderMode {
+  return typeof value === 'string' && (USAGE_PILL_MONTHLY_BORDER_MODES as readonly string[]).includes(value)
+    ? value as UsagePillMonthlyBorderMode
+    : DEFAULT_USAGE_PILL_MONTHLY_BORDER
+}
 
 export const DEFAULT_SHOW_MODEL_MULTIPLIER = true
 
@@ -79,12 +101,6 @@ export function resolveSidebarQuotaStyle(value: unknown): SidebarQuotaStyle {
   return (SIDEBAR_QUOTA_STYLES as readonly string[]).includes(String(value))
     ? value as SidebarQuotaStyle : DEFAULT_SIDEBAR_QUOTA_STYLE
 }
-
-export const OPENKODO_THEMES = ['native', 'classic'] as const
-
-export type OpenKodoTheme = typeof OPENKODO_THEMES[number]
-
-export const DEFAULT_OPENKODO_THEME: OpenKodoTheme = 'native'
 
 export const SETTINGS_NAMESPACE = 'llm-openkodo'
 
@@ -166,7 +182,7 @@ export function mergeGoRetryPolicy(
   }
 }
 
-export interface OpenKodoConfig {
+export interface OpenKodoConfig extends AccountSettings {
   enabled: boolean
   transport: 'http' | 'websocket'
   sidebarEntry: boolean
@@ -174,11 +190,13 @@ export interface OpenKodoConfig {
   showSidebarQuota: boolean
   showComposerQuota: boolean
   showComposerUsage: boolean
+  sidebarQuotaModules: import('./quota-layout.ts').ModuleId[]
   sidebarQuotaStyle: SidebarQuotaStyle
   showModelMultiplier: boolean
   usagePillStyle: UsagePillStyle
+  usagePanelStyle: UsagePanelStyle
   usagePillBorder: boolean
-  appearanceTheme: OpenKodoTheme
+  usagePillMonthlyBorder: UsagePillMonthlyBorderMode
   autoEnableNewModels?: boolean
   knownModelIds?: string[]
   deferredModelIds?: string[]

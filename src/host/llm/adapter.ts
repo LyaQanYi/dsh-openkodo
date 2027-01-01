@@ -3,7 +3,7 @@ import {
   DEFAULT_REQUEST_PREPARATION_TIMEOUT_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   isModelEnabled,
-  accountsOf,
+  enabledAccounts,
   assertProxyURL,
   defaultGoRetryPolicy,
   effectiveContextWindow,
@@ -162,8 +162,7 @@ export class OpenKodoAdapter extends LlmAdapter {
   override async listModels(_provider: string): Promise<readonly LlmModelInfo[]> {
     const config = this.options.config()
     const models = new Map<string, { model: DirectoryModel; snapshot: CatalogSnapshot }>()
-    for (const account of accountsOf(config)) {
-      if (account.enabled === false) continue
+    for (const account of enabledAccounts(config)) {
       try {
         const key = await this.options.resolveApiKey({ ...config, apiKeyEnv: account.apiKeyEnv })
         if (!key) continue
@@ -222,9 +221,7 @@ export class OpenKodoAdapter extends LlmAdapter {
     using preparation = deadline(signal, config.requestPreparationTimeoutMs ?? DEFAULT_REQUEST_PREPARATION_TIMEOUT_MS, 'LLM_PREPARATION_TIMEOUT')
     let catalog: CatalogSnapshot | undefined
     let lastError: unknown
-    const accounts = accountsOf(config)
-    for (const account of accounts) {
-      if (account.enabled === false) continue
+    for (const account of enabledAccounts(config)) {
       try {
         const key = await this.options.resolveApiKey({ ...config, apiKeyEnv: account.apiKeyEnv })
         if (!key) continue

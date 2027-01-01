@@ -9,7 +9,6 @@ import type {
   RefObject,
 } from 'react'
 import { GoRowIcon } from '../GoMark.tsx'
-import type { OpenKodoTheme } from '../../shared/contracts.ts'
 import { themeStyle } from '../theme/tokens.ts'
 import { useGoThemeTokens } from '../theme/host-scheme.ts'
 import { ChevronDown, CollapseIcon, DockIcon, FloatIcon } from './usage-shared.tsx'
@@ -58,10 +57,10 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(INTERACTIVE_CONTROL_SELECTOR) !== null
 }
 
-export function SidebarPlacementTitle() {
-  return <span className={css.sidebarBrand}>
-    <GoRowIcon size={15} className={css.sidebarLogo} />
-    <strong className={css.sidebarTitle}>OpenKodo</strong>
+export function SidebarPlacementTitle({ iconTitle }: { iconTitle?: string }) {
+  return <span className={css.sidebarBrand} title={iconTitle}>
+    <GoRowIcon size={iconTitle ? 20 : 15} className={css.sidebarLogo} />
+    {iconTitle ? null : <strong className={css.sidebarTitle}>OpenKodo</strong>}
   </span>
 }
 
@@ -130,7 +129,6 @@ interface WidthResizeSession {
 interface SidebarFloatingFrameProps {
   placement?: SidebarQuotaPlacement
   placementSnapshot?: SidebarQuotaPlacementSnapshot
-  appearanceTheme: OpenKodoTheme
   contentRef: RefObject<HTMLSpanElement | null>
   collapsed: boolean
   onToggleCollapsed: () => void
@@ -139,9 +137,9 @@ interface SidebarFloatingFrameProps {
 }
 
 export function SidebarFloatingFrame({
-  placement, placementSnapshot, appearanceTheme, contentRef, collapsed, onToggleCollapsed, t, children,
+  placement, placementSnapshot, contentRef, collapsed, onToggleCollapsed, t, children,
 }: SidebarFloatingFrameProps) {
-  const tokens = useGoThemeTokens(appearanceTheme)
+  const tokens = useGoThemeTokens()
   const layerRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
 
@@ -329,7 +327,7 @@ export function SidebarFloatingFrame({
       onToggleCollapsed()
     },
     onKeyDown: event => {
-      if (event.target !== event.currentTarget || pointRef.current === undefined) return
+      if (event.altKey || event.target !== event.currentTarget || pointRef.current === undefined) return
       const step = event.shiftKey ? 48 : 16
       let dx = 0
       let dy = 0

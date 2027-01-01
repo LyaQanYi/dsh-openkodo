@@ -15,7 +15,7 @@ import type { Translate } from '../i18n/index.ts'
 import type { SidebarQuotaPlacement } from './sidebar-quota-placement.ts'
 
 export function activeUsageKeys(usage: GoUsage | undefined) {
-  return usage === undefined ? [] : USAGE_WINDOWS.filter(key => usage[key].status === 'ok')
+  return usage === undefined ? [] : USAGE_WINDOWS.filter(key => usage[key].status !== 'unavailable')
 }
 
 export type SidebarCredentialReader = (

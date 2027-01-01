@@ -32,8 +32,8 @@ Additional features here are plan-quota display, account management/session affi
 Requires DSH `>=0.3.0-rc.1 <0.5.0-0` (0.3.x and 0.4.x through 0.4.1-alpha.1 are covered by the install-smoke CI matrix: 0.3.0-rc.4, 0.4.0-alpha.1, 0.4.0-rc.1, 0.4.0-rc.2 and 0.4.1-alpha.1) and an OpenKodo key (`ok_live_...`).
 
 ```sh
-dsh plugin --profile web add ./dsh-openkodo-0.5.0.tgz
-dsh plugin --profile headless add ./dsh-openkodo-0.5.0.tgz
+dsh plugin --profile web add ./dsh-openkodo-0.6.0.tgz
+dsh plugin --profile headless add ./dsh-openkodo-0.6.0.tgz
 ```
 
 The same archive loads on DSH 0.3.x and on 0.4.x (including 0.4.1-alpha.1): associated client service keys use the dotted form, which Cordis 4.2.1 (DSH 0.3) resolves directly and Cordis 4.2.2 / 4.3 (DSH 0.4) normalizes. Host registration prefers `ctx.use()` from Cordis 4.3.1 and falls back to `ctx.plugin()` on older hosts.
@@ -46,8 +46,10 @@ Restart DSH, then add the key in **Settings → OpenKodo → Accounts**. Keys ar
 - **Models**: authenticated `/v1/models` decides which chat models an account may use. The optional public catalog supplies `kind` filtering and prices; media models never enter the chat picker. No hardcoded fallback price list is shipped. The Models page supports combinable filters and sorting by visibility, new, deprecated and customized status; per-model default reasoning effort and a custom effective context window can be saved (the latter only tightens DSH's local context meter and auto-compaction baseline without changing the upstream model's real capacity).
 - **Prices**: listed USD per million tokens for input, output and cache read/write when the public catalog provides them. Session cost is a clearly labelled catalog-price estimate, not a bill. Quota percentages are authoritative.
 - **Inference**: one HTTPS OpenAI-compatible Chat Completions + SSE path at `https://api.openkodo.ai/v1`; tools and images are forwarded. Reasoning levels come from each descriptor's `reasoning_efforts`, including DeepSeek `none`. There is no WebSocket or per-model Responses/Anthropic transport in this version.
-- **Accounts**: session affinity and in-process load balancing across explicitly configured keys. Failover may try another enabled account only before output, tool calls or positive usage. OpenKodo limits normally belong to the account, so multiple keys for one account do not add quota. Ambiguous or partly emitted turns are never automatically replayed.
-- **Session usage**: local DSH events provide token/cache/reasoning counts. Account-wide historical analytics are not available from the documented OpenKodo API and are not scraped or synthesized.
+- **Appearance and quota cards**: surfaces follow DSH's current light/dark theme and host palette, typography, radii and semantic colors; the old Classic theme is removed. Settings → OpenKodo → Appearance immediately adjusts the quota pill style, quota popover style (precision / tonal / segmented), monthly border policy and sidebar entry. The quota card layout editor supports showing, reordering and replacing modules, presets, undo/redo and preview widths.
+- **Account modes**: choose Single account or Smart routing. Single account uses only the selected account for all sessions and subagents; Smart routing keeps the account pool, session affinity and failover. Switching modes preserves pool membership; removing the selected single account pauses new requests until another account is selected or Smart routing is enabled.
+- **Accounts**: smart routing supports session affinity and in-process load balancing across explicitly configured keys. Failover may try another enabled account only before output, tool calls or positive usage. OpenKodo limits normally belong to the account, so multiple keys for one account do not add quota. Ambiguous or partly emitted turns are never automatically replayed.
+- **Session usage**: local DSH session events are rolled up across the main session, subagents and Agent Teams task tree, with token/cache/reasoning counts and a catalog-price estimate. The composer panel shows task totals, cost share, context compaction, peak surcharges and coverage gaps, with branch drill-down and breadcrumbs. Account-wide historical analytics are not available from the documented OpenKodo API and are not scraped or synthesized.
 
 ## Privacy and errors
 

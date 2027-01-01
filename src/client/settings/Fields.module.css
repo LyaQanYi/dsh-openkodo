@@ -2,6 +2,7 @@
 .rowWithSummary { align-items: center; padding: 11px 0 13px; }
 .rowOverrideDot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--go-accent); }
 .rowControlCol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rowSwitch { min-height: 36px; }
 .rowMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--go-fs-2xs); line-height: 1.4; color: var(--go-muted); font-variant-numeric: tabular-nums; }
 .rowUnit { color: var(--go-accent); font-weight: 500; }
 .rowDefault { color: var(--go-muted-soft); overflow-wrap: anywhere; }
@@ -11,8 +12,8 @@
 .rowReset:focus-visible { outline: var(--go-focus-width) solid var(--go-accent); outline-offset: 2px; border-radius: var(--go-radius-small); }
 .rowInvalidDetail { font-weight: 400; opacity: .92; }
 
-.seg { position: relative; display: flex; flex: 1; min-width: 0; box-sizing: border-box; padding: 3px; border: 1px solid var(--go-border); border-radius: var(--go-radius-control); background: var(--go-surface-sunken); }
-.segThumb { position: absolute; top: 3px; bottom: 3px; left: 3px; box-sizing: border-box; width: calc((100% - 6px) / 2); border: 1px solid var(--go-border-elevated); border-radius: var(--go-radius-option); background: var(--go-surface-3); box-shadow: var(--go-tile-shadow); transition: transform 160ms cubic-bezier(.2, 0, 0, 1); }
+.seg { position: relative; display: flex; flex: 1; min-width: 0; box-sizing: border-box; padding: 3px; border: 1px solid var(--go-border); border-radius: var(--go-radius-control); background: var(--go-segment-track); }
+.segThumb { position: absolute; top: 3px; bottom: 3px; left: 3px; box-sizing: border-box; width: calc((100% - 6px) / 2); border: 1px solid var(--go-border-elevated); border-radius: var(--go-radius-option); background: var(--go-segment-selected); transition: transform 160ms cubic-bezier(.2, 0, 0, 1); }
 .seg[data-count='3'] .segThumb { width: calc((100% - 6px) / 3); }
 .seg[data-index='1'] .segThumb { transform: translateX(100%); }
 .seg[data-index='2'] .segThumb { transform: translateX(200%); }

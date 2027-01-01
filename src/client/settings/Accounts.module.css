@@ -2,14 +2,13 @@
 .accountsScope { display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
 .accountRow {
   position: relative;
-  border: 1px solid var(--go-border);
+  border: 1px solid var(--go-settings-stroke);
   border-radius: var(--go-radius-card);
-  background: var(--go-surface);
+  background: var(--go-settings-fill);
   transition: border-color 120ms ease, background 120ms ease;
 }
 .accountRow[data-open='true'] {
   border-color: var(--go-border-elevated);
-  box-shadow: var(--go-card-shadow);
 }
 .accountRowInner {
   border-radius: inherit;
@@ -20,8 +19,8 @@
   outline-offset: 2px;
   border-radius: var(--go-radius-small);
 }
-.accountNameCell { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.accountName { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--go-fs-sm); font-weight: 600; color: var(--go-text); }
+.accountNameCell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.accountName { flex: 0 1 auto; max-width: 100%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--go-fs-sm); font-weight: 600; color: var(--go-text); }
 .accountDot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--go-success); }
 .accountDot[data-off='true'] { background: var(--go-warning); }
 .accountBar {
@@ -36,12 +35,12 @@
   display: block;
   height: 100%;
   border-radius: 0 99px 99px 0;
-  background: color-mix(in srgb, var(--go-text) 48%, transparent);
+  background: var(--go-activity);
 }
 .accountBar[data-level='high'] .accountBarFill { background: var(--go-warning); }
 .accountBar[data-level='limited'] .accountBarFill { background: var(--go-danger); }
 .accountToggle { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--go-radius-small); background: none; color: var(--go-muted); cursor: pointer; }
-.accountToggle:hover { background: var(--go-surface-2); color: var(--go-text); }
+.accountToggle:hover { background: var(--go-hover); color: var(--go-text); }
 .accountProblems { display: flex; align-items: baseline; gap: 8px; padding: 0 12px 10px 76px; }
 .accountRetry { flex: none; border: none; background: none; padding: 0; font: inherit; font-size: var(--go-fs-xs); line-height: 1.5; color: var(--go-accent); cursor: pointer; }
 .accountRetry:disabled { color: var(--go-muted); cursor: default; }
@@ -87,12 +86,11 @@
   border: 1px solid var(--go-border-elevated);
   border-radius: var(--go-radius-control);
   background: var(--go-surface-3);
-  box-shadow: var(--go-tile-shadow);
 }
 .accountBentoTop { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
 .accountBentoLabel { font-size: var(--go-fs-2xs); line-height: 1.4; color: var(--go-muted); white-space: nowrap; }
 .accountBentoPct { font-family: var(--go-number-font); font-size: var(--go-fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; color: var(--go-text); }
-.accountUsage progress { display: block; width: 100%; height: 5px; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--go-track); --go-progress: var(--go-accent); accent-color: var(--go-progress); margin: 0; }
+.accountUsage progress { display: block; width: 100%; height: 5px; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--go-track); --go-progress: var(--go-activity); accent-color: var(--go-progress); margin: 0; }
 .accountUsage progress::-webkit-progress-bar { background: transparent; }
 .accountUsage progress::-webkit-progress-value { background: var(--go-progress); border-radius: 99px; }
 .accountUsage progress::-moz-progress-bar { background: var(--go-progress); border-radius: 99px; }
@@ -108,7 +106,7 @@
 .accountEditorFor { min-width: 0; font-size: var(--go-fs-xs); line-height: 1.5; color: var(--go-muted); overflow-wrap: anywhere; }
 .accountField { display: flex; flex-direction: column; gap: 5px; font-size: var(--go-fs-xs); line-height: 1.5; color: var(--go-muted); }
 .keyToggle { position: absolute; right: 4px; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--go-radius-small); background: none; color: var(--go-muted); cursor: pointer; }
-.keyToggle:hover:not(:disabled) { color: var(--go-text); background: var(--go-surface-2); }
+.keyToggle:hover:not(:disabled) { color: var(--go-text); background: var(--go-hover); }
 .keyToggle:focus-visible { outline: var(--go-focus-width) solid var(--go-accent); outline-offset: 1px; }
 .keyToggle:disabled { opacity: .45; cursor: default; }
 .accountEditorActions { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
@@ -192,19 +190,68 @@
   .chevronOpen { transition: none; }
 }
 
-.poolHead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; padding: 12px 14px; cursor: pointer; }
-.poolState { padding-left: 13px; grid-column: 1 / -1; color: var(--go-muted); font-size: var(--go-fs-xs); line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.poolHead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
 .poolMeters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 0 14px 15px; color: var(--go-muted); font-size: var(--go-fs-xs); }
 .poolMeters strong { color: var(--go-text); font-variant-numeric: tabular-nums; }
+.accountBentoTop strong[data-level='high'] { color: var(--go-warning-text); }
+.accountBentoTop strong[data-level='limited'] { color: var(--go-danger); }
 .poolMeters .accountBar { height: 5px; border-radius: 5px; margin-top: 6px; }
-.poolMeters .accountBar[data-level='ok'] .accountBarFill { background: var(--go-accent); }
 @container (max-width: 390px) {
   .poolMeters { grid-template-columns: 1fr; gap: 8px; }
 }
 .poolActions { flex-wrap: wrap; max-width: 100%; justify-content: flex-end; }
-.poolDot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--go-muted-soft); }
-.poolDot[data-tone='ready'] { background: var(--go-success); }
-.poolDot[data-tone='warning'] { background: var(--go-warning); }
-.poolDot[data-tone='error'] { background: var(--go-danger); }
-.poolState [data-tone='warning'] { color: var(--go-warning); }
-.poolState [data-tone='error'] { color: var(--go-danger); }
+.poolState {
+  --state-color: var(--go-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-block: 2px;
+  color: var(--state-color);
+  font-size: var(--go-fs-xs);
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.poolState:not([data-tone='busy'])::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.poolState[data-tone='ready']::before { background: var(--go-success); }
+.poolState[data-tone='busy'] { --state-color: var(--go-activity); }
+.poolBusyIcon { flex: none; width: 10px; height: 10px; }
+.poolState[data-tone='warning'] { --state-color: var(--go-warning); }
+.poolState[data-tone='error'] { --state-color: var(--go-danger); }
+.poolLoad { color: var(--go-muted); font-size: var(--go-fs-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.modeSelector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--go-border-subtle);
+  border-radius: var(--go-radius-control);
+  background: var(--go-segment-track);
+}
+.modeSelector button {
+  padding: 7px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--go-radius-small);
+  background: transparent;
+  color: var(--go-muted);
+  font: inherit;
+  font-size: var(--go-fs-sm);
+  cursor: pointer;
+}
+.modeSelector button:hover:not(:disabled) { color: var(--go-text); }
+.modeSelector button[aria-pressed='true'] {
+  background: var(--go-segment-selected);
+  color: var(--go-text);
+  border-color: var(--go-border-subtle);
+  font-weight: 600;
+}
+.modeSelector button:disabled { cursor: default; opacity: .65; }
+.accountRow[data-active='true'] { border-color: var(--go-accent); }
+.pick { display: grid; place-items: center; width: 32px; height: 30px; cursor: pointer; }
+.pick input { margin: 0; width: 16px; height: 16px; cursor: inherit; accent-color: var(--go-accent); }
+.pick input:disabled { cursor: default; }
+.modeSelector button:focus-visible, .pick input:focus-visible { outline: var(--go-focus-width) solid var(--go-accent); outline-offset: 2px; }

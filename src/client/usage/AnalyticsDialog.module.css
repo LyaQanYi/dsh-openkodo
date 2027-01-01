@@ -31,19 +31,11 @@
   padding: 22px 28px 24px;
   -webkit-font-smoothing: auto;
   -moz-osx-font-smoothing: auto;
-  --go-model-0: var(--go-accent);
-  --go-model-1: var(--go-accent-2);
-  --go-model-2: var(--go-cache-write);
-  --go-model-3: var(--go-quota-monthly);
-  --go-model-4: color-mix(in srgb, var(--go-accent) 62%, var(--go-accent-2));
-  --go-model-5: var(--go-cache-read);
 }
 .dashboard, .dashboard * { box-sizing: border-box; }
-.dashboard button, .dashboard select { font: inherit; }
-.dashboard button { cursor: pointer; color: inherit; }
+.dashboard button { font: inherit; cursor: pointer; color: inherit; }
 .dashboard button:disabled { cursor: default; opacity: .45; }
 .dashboard button:focus-visible,
-.dashboard select:focus-visible,
 .tableScroll:focus-visible { outline: var(--go-focus-width) solid var(--go-accent); outline-offset: 2px; }
 
 .dashboard[data-variant=page] {
@@ -95,80 +87,6 @@
   min-width: 0;
 }
 
-.accountSelect {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding-inline: 10px 8px;
-  border: 1px solid var(--go-border);
-  border-radius: var(--go-radius-control);
-  background: var(--go-surface);
-  min-width: 0;
-  transition: border-color 120ms ease;
-}
-.accountSelect:hover { border-color: var(--go-border-strong); }
-.accountLabel { color: var(--go-muted); font-size: var(--go-fs-2xs); user-select: none; flex: none; }
-.accountSep { inline-size: 1px; block-size: 12px; background: var(--go-border); flex: none; }
-.accountSelect select {
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--go-text);
-  font-size: var(--go-fs-xs);
-  font-weight: 500;
-  height: 100%;
-  padding-inline: 0 22px;
-  min-width: 80px;
-  max-width: 210px;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.accountSelect select::-ms-expand { display: none; }
-.accountSelect select::picker-icon { display: none; }
-.accountSelect select option { background: var(--go-surface-2); color: var(--go-text); }
-.accountSelect:has(select:focus-visible) { outline: var(--go-focus-width) solid var(--go-accent); outline-offset: 2px; }
-@supports (appearance: base-select) {
-  .accountSelect select,
-  .accountSelect select::picker(select) {
-    appearance: base-select;
-  }
-  .accountSelect select {
-    display: inline-flex;
-    align-items: center;
-  }
-  .accountSelect select::picker-icon { display: none; }
-  .accountSelect select::picker(select) {
-    border: 1px solid var(--go-border);
-    border-radius: var(--go-radius-control);
-    background: var(--go-surface-2);
-    color: var(--go-text);
-    padding: 4px;
-    margin-block-start: 6px;
-    box-shadow: var(--go-shadow);
-  }
-  .accountSelect select option {
-    padding: 6px 10px;
-    border-radius: var(--go-radius-small);
-    background: transparent;
-    color: var(--go-text);
-  }
-  .accountSelect select option:hover { background: var(--go-surface-panel); }
-}
-.accountChevron {
-  position: absolute;
-  inset-inline-end: 7px;
-  display: inline-grid;
-  place-items: center;
-  pointer-events: none;
-  color: var(--go-muted);
-}
-.accountChevron svg { width: 14px; height: 14px; }
-
 .statusStamp {
   display: inline-flex;
   align-items: center;
@@ -189,7 +107,7 @@
   padding: 2px;
   border: 1px solid var(--go-border-subtle);
   border-radius: var(--go-radius-control);
-  background: var(--go-surface-sunken);
+  background: var(--go-segment-track);
 }
 .rangeGroup button,
 .segmented button {
@@ -207,7 +125,7 @@
 .segmented button:hover { color: var(--go-text); }
 .rangeGroup button[aria-pressed=true],
 .segmented button[aria-pressed=true] {
-  background: var(--go-surface-2);
+  background: var(--go-segment-selected);
   border-color: var(--go-border);
   color: var(--go-text);
   font-weight: 500;
@@ -234,7 +152,7 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .iconButton svg { width: 15px; height: 15px; flex: none; }
-.iconButton:hover { background: var(--go-surface-2); border-color: var(--go-border-strong); color: var(--go-text); }
+.iconButton:hover { background: var(--go-hover); border-color: var(--go-border-strong); color: var(--go-text); }
 .iconButton[data-loading='true'] svg { animation: spin .8s linear infinite; }
 
 .densityButton {
@@ -253,7 +171,7 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .densityButton[aria-pressed='true'] { border-color: var(--go-border-strong); background: var(--go-surface-2); color: var(--go-text); }
-.densityButton:hover { background: var(--go-surface-2); border-color: var(--go-border-strong); color: var(--go-text); }
+.densityButton:hover { background: var(--go-hover); border-color: var(--go-border-strong); color: var(--go-text); }
 
 /* Band 1: Unified Overview Band (Period Telemetry + Live Allowance) */
 .overviewBand {
@@ -263,7 +181,6 @@
   border-radius: var(--go-radius-card);
   background: var(--go-surface);
   overflow: clip;
-  box-shadow: var(--go-card-shadow);
 }
 .overviewBand[data-solo='true'] { grid-template-columns: minmax(0, 1fr); }
 
@@ -381,7 +298,6 @@
   border-radius: var(--go-radius-card);
   background: var(--go-surface);
   overflow: clip;
-  box-shadow: var(--go-card-shadow);
 }
 .quotaStandalone .quotaRows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .quotaHead {
@@ -421,14 +337,12 @@
   white-space: nowrap;
 }
 .quotaWindow b { font-weight: 500; font-family: var(--go-number-font); color: var(--go-text); font-variant-numeric: tabular-nums; flex: none; }
-.quotaWindow[data-level=high] b { color: var(--go-warning); }
+.quotaWindow[data-level=high] b { color: var(--go-warning-text); }
 .quotaWindow[data-level=limited] b { color: var(--go-danger); }
-.quotaWindow progress { display: block; width: 100%; height: 4px; margin: 0; appearance: none; border: 0; border-radius: 99px; background: var(--go-track); --go-progress: var(--go-accent); accent-color: var(--go-progress); overflow: hidden; }
+.quotaWindow progress { display: block; width: 100%; height: 4px; margin: 0; appearance: none; border: 0; border-radius: 99px; background: var(--go-track); --go-progress: var(--go-activity); accent-color: var(--go-progress); overflow: hidden; }
 .quotaWindow progress::-webkit-progress-bar { background: transparent; }
 .quotaWindow progress::-webkit-progress-value { background: var(--go-progress); border-radius: 99px; }
 .quotaWindow progress::-moz-progress-bar { background: var(--go-progress); border-radius: 99px; }
-.quotaWindow[data-tier=weekly] progress { --go-progress: var(--go-success); }
-.quotaWindow[data-tier=monthly] progress { --go-progress: var(--go-quota-monthly); }
 .quotaWindow[data-level=high] progress { --go-progress: var(--go-warning); }
 .quotaWindow[data-level=limited] progress { --go-progress: var(--go-danger); }
 .quotaUnavailable { font-size: var(--go-fs-xs); color: var(--go-muted); margin: 0; padding: 14px 16px; }
@@ -439,7 +353,6 @@
   border: 1px solid var(--go-border);
   border-radius: var(--go-radius-card);
   background: var(--go-surface);
-  box-shadow: var(--go-card-shadow);
 }
 
 .sectionHead {
@@ -485,7 +398,7 @@
   color: var(--go-text);
   transition: opacity 120ms ease, background-color 120ms ease;
 }
-.legendBtn:hover { background: var(--go-surface-panel); }
+.legendBtn:hover { background: var(--go-hover); }
 .legendBtn[data-hidden='true'] { opacity: .42; text-decoration: line-through; color: var(--go-muted); }
 .legend i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 
@@ -537,15 +450,15 @@
   color: var(--go-muted);
 }
 .pinnedClear svg { width: 11px; height: 11px; }
-.pinnedClear:hover { background: var(--go-surface-2); color: var(--go-text); }
+.pinnedClear:hover { background: var(--go-hover); color: var(--go-text); }
 
-/* Series colors: keep cache read calm & recessive so active compute reads cleanly */
-.dashboard [data-part=inputTokens], .dashboard [data-part=requests] { background: var(--go-accent); }
-.dashboard [data-part=outputTokens], .dashboard [data-part=costMicroCents] { background: var(--go-accent-2); }
-.dashboard [data-part=cacheWriteTokens] { background: var(--go-cache-write); }
-.dashboard [data-part=cacheReadTokens] { background: color-mix(in srgb, var(--go-cache-read) 58%, var(--go-surface)); }
+/* Use the same series colors for bars, legends and breakdowns. */
+.dashboard [data-part=inputTokens], .dashboard [data-part=requests] { background: var(--go-model-0); }
+.dashboard [data-part=outputTokens], .dashboard [data-part=costMicroCents] { background: var(--go-model-1); }
+.dashboard [data-part=cacheWriteTokens] { background: var(--go-model-2); }
+.dashboard [data-part=cacheReadTokens] { background: var(--go-chart-cache-read); }
 .dayBar[data-selected=true] [data-part=cacheReadTokens],
-.dayBar:hover [data-part=cacheReadTokens] { background: color-mix(in srgb, var(--go-cache-read) 76%, var(--go-surface)); }
+.dayBar:hover [data-part=cacheReadTokens] { background: var(--go-chart-cache-focus); }
 
 /* Chart canvas */
 .chartBody { position: relative; padding: 2px 18px 15px; }
@@ -617,7 +530,7 @@
   transition: opacity 120ms ease, background-color 120ms ease;
 }
 .plot[data-has-hover='true'] .dayBar:not([data-selected='true']) { opacity: .45; }
-.dayBar:hover, .dayBar[data-selected=true] { background: var(--go-surface-panel); opacity: 1; }
+.dayBar:hover, .dayBar[data-selected=true] { background: var(--go-hover); opacity: 1; }
 .dayBar:hover::before,
 .dayBar[data-selected='true']::before {
   content: '';
@@ -639,13 +552,12 @@
   inline-size: 4px;
   block-size: 4px;
   border-radius: 50%;
-  background: var(--go-accent);
+  background: var(--go-model-0);
   opacity: .85;
   pointer-events: none;
 }
 
-.barStack { display: flex; flex-direction: column-reverse; width: 100%; max-inline-size: 26px; margin-inline: auto; min-height: 0; border-radius: 2px 2px 0 0; overflow: hidden; opacity: var(--go-chart-bar-opacity, .88); transition: opacity .12s, height .22s ease; }
-.dayBar[data-selected=true] .barStack, .dayBar:hover .barStack { opacity: 1; }
+.barStack { display: flex; flex-direction: column-reverse; width: 100%; max-inline-size: 26px; margin-inline: auto; min-height: 0; border-radius: 2px 2px 0 0; overflow: hidden; transition: height .22s ease; }
 .barStack i { display: block; min-height: 0; }
 .zeroDot {
   position: absolute;
@@ -828,7 +740,7 @@
 .modelRow:hover td,
 .modelRow:hover th.stickyCol,
 .modelRow[data-focused='true'] td,
-.modelRow[data-focused='true'] th.stickyCol { background: var(--go-surface-panel); }
+.modelRow[data-focused='true'] th.stickyCol { background: var(--go-surface-hover); }
 .modelRow[data-highlighted='true'] td,
 .modelRow[data-highlighted='true'] th.stickyCol {
   background: color-mix(in srgb, var(--go-accent) 8%, var(--go-surface-2));
@@ -931,7 +843,6 @@
   .dashboard[data-variant=page] { padding: 0; }
   .heading .source { display: none; }
   .toolbar { gap: 8px; }
-  .accountLabel, .accountSep { display: none; }
   .modelTable thead th,
   .modelRow th.stickyCol,
   .modelRow td { padding-inline: 8px; }
@@ -963,6 +874,6 @@
 }
 
 @media (pointer: coarse) {
-  .iconButton, .densityButton, .rangeGroup button, .segmented button, .accountSelect { min-height: 44px; }
+  .iconButton, .densityButton, .rangeGroup button, .segmented button { min-height: 44px; }
   .iconButton { min-width: 44px; }
 }
