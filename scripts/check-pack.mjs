@@ -30,8 +30,6 @@ const REQUIRED_FILES = [
   'lib/build-info.json',
   'lib/types/index.d.ts',
   'lib/types/client/index.d.ts',
-  'assets/readme/logo-light.png',
-  'assets/readme/logo-dark.png',
   'examples/headless.patch.yml',
 ]
 

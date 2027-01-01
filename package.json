@@ -1,6 +1,6 @@
 {
   "name": "dsh-openkodo",
-  "version": "0.3.3",
+  "version": "0.3.2",
   "description": "OpenKodo model provider and plan-quota settings UI for DeepSeek Harness",
   "icon": "assets/icon.png",
   "type": "module",
@@ -37,8 +37,6 @@
     "cordis.patch.yml",
     "README.en.md",
     "docs/state-sync.md",
-    "assets/readme/logo-light.png",
-    "assets/readme/logo-dark.png",
     "examples"
   ],
   "dsh": {

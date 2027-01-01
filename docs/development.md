@@ -28,6 +28,8 @@ npm run check:pack
 
 修改版本时同步 `package.json`、`package-lock.json`、`src/client/build-info.ts`、README 与根目录 `.tgz`。CI 的安装矩阵、`scripts/check-pack.mjs` 和 `scripts/check-pnpm-install.mjs` 里的包名/版本也需一起检查。
 
+README 展示图片（`assets/readme/*.png`）只随 GitHub 仓库发布，不进入 npm 发布包；调整 README 配图或排版时无需重新打包或发版。
+
 ## 真实 API 冒烟
 
 仓库内自动化全部使用模拟 HTTP/SSE 网关。发布前如需验证真实服务，使用环境变量 `OPENKODO_API_KEY` 中的低成本测试 key，切勿提交或打印 key：
