@@ -3,14 +3,27 @@ import {
   CONTEXT_WINDOW_EXCEEDED_CODE, QUOTA_EXCEEDED_CODE, LlmError,
   isContextWindowExceededError, isQuotaExceededError,
 } from '@deepseek-ai/dsh-llm'
+import { networkDiagnostic } from '../network-errors.ts'
 import { redact } from '../redaction.ts'
 
 const MAX_BODY_BYTES = 16 * 1024
+const LARGE_CONTEXT_HINT_TOKENS = 200_000
 
-interface ContextBudget {
+export interface ContextBudget {
   contextWindow?: number
   reservedMaxTokens?: number
   estimatedContextTokens?: number
+}
+
+function largeContextServerHint(status: number | undefined, code: string, options: ContextBudget): string {
+  if (code !== 'SERVER' || status === undefined || status < 500) return ''
+  const { estimatedContextTokens, contextWindow } = options
+  if (estimatedContextTokens === undefined || !Number.isFinite(estimatedContextTokens)) return ''
+  const high = estimatedContextTokens >= LARGE_CONTEXT_HINT_TOKENS
+    || (contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0
+      && estimatedContextTokens >= contextWindow * 0.5)
+  if (!high) return ''
+  return ` [Large context (~${Math.round(estimatedContextTokens / 1000)}k tokens). If this persists, try /compact or start a new session.]`
 }
 
 export interface GatewayDiagnostics extends ContextBudget {
@@ -21,8 +34,40 @@ export interface GatewayDiagnostics extends ContextBudget {
   proxyURL?: string
 }
 
+// Prefer native errors: the SDK may flatten a proxy failure to a socket code.
+export function gatewayNetworkDiagnostic(error: unknown) {
+  if (!(error instanceof AIError)) return networkDiagnostic(error)
+  if (error.reason._tag !== 'Network') return
+  const { cause, code } = error.reason
+  return networkDiagnostic(cause) ?? networkDiagnostic({ code })
+}
+
+function connectionHint(code: string, proxy: boolean): string {
+  if (code.includes('CERT') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE') return 'Check the TLS certificate, trust chain and system clock.'
+  if (code.startsWith('UND_ERR_SOCKS5')) return 'Check the SOCKS5 proxy address and authentication.'
+  if (code === 'PROXY_TUNNEL_REJECTED' || code.startsWith('UND_ERR_PRX')) return 'Check the proxy tunnel, authentication and TLS settings.'
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Check DNS and the configured gateway or proxy hostname.'
+  if (code === 'ECONNREFUSED') return proxy ? 'Check that the configured proxy is running on the selected port.' : 'Check the gateway address and port.'
+  return proxy ? 'Check the configured proxy and gateway reachability in OpenKodo advanced settings.'
+    : 'Check gateway reachability. If a proxy is required, set its address in OpenKodo advanced settings.'
+}
+
 function overloaded(message: string): boolean {
   return /\b(?:inference service|server|model|upstream|service) (?:is )?(?:temporarily )?overloaded\b/i.test(message)
+}
+
+// OpenCode's session retry policy excludes certificate failures even when the
+// SDK marks the underlying connection failure retryable.
+function certificateFailure(reason: AIError.Network): boolean {
+  let failure: unknown = reason
+  for (let i = 0; i < 6 && failure instanceof Error; i++, failure = failure.cause) {
+    const code = 'code' in failure && typeof failure.code === 'string' ? failure.code : ''
+    const detail = code + ' ' + failure.message
+    if (/ERR_(?:TLS_)?CERT_|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID|CERT_SIGNATURE_FAILURE|CERT_REVOKED/i.test(detail)
+      || /UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)|HOSTNAME_MISMATCH|UNKNOWN_CA/i.test(detail)
+      || /certificate verify failed|self[ _-]signed[ _-]cert/i.test(detail)) return true
+  }
+  return false
 }
 
 function untypedCode(message: string): string {
@@ -81,12 +126,24 @@ export function gatewayCode(
   ].includes(type))) return 'QUOTA'
   if (types.some(type => ['autherror', 'authenticationerror', 'invalidapikey', 'invalidkey'].includes(type))) return 'INVALID_CREDENTIAL'
   if (types.some(type => ['regionerror', 'datapolicyerror', 'permissionerror', 'permissiondenied'].includes(type))) return 'PERMISSION_DENIED'
-  const message = typeof error?.message === 'string' ? error.message : typeof body === 'string' ? body : ''
+  const message = typeof error?.message === 'string' ? error.message
+    : typeof body === 'string' && body.length > 0 ? body
+    : typeof reason?.message === 'string' ? reason.message : ''
   // A saturated inference service is shared by accounts. A plain 429 still means rate limiting.
   if ((status === 429 || status === 0) && (types.some(type => [
     'overloaded', 'overloadederror', 'serveroverloaded', 'modeloverloaded', 'serviceoverloaded',
   ].includes(type)) || overloaded(message))) return 'SERVER'
   if (types.some(type => ['ratelimiterror', 'ratelimitexceeded'].includes(type)) && reason?._tag !== 'QuotaExceeded') return 'RATE_LIMIT'
+  if (reason?._tag === 'ContentFilter' || types.some(type => [
+    'contentpolicyviolation', 'contentfilter', 'sensitivewordsdetected', 'cyberpolicy',
+  ].includes(type))) return 'CONTENT_REFUSED'
+  if (reason?._tag === 'Network' && reason.transport === 'http' && reason.delivery !== 'rejected') {
+    if (reason.delivery === 'ambiguous' || reason.delivery === 'accepted') return 'AMBIGUOUS_DELIVERY'
+    if (!reason.isRetryable || certificateFailure(reason)) return 'NETWORK'
+    // The request executor combines this transport diagnosis with the actual
+    // dispatch and output state before exposing a retry decision to the host.
+    if (status < 400) return 'TRANSPORT'
+  }
   // A proxy's 5xx page can quote an unrelated provider error. Only a
   // structured gateway code above can turn it into an account rejection.
   if (status === 408 || status === 504) return 'TIMEOUT'
@@ -102,7 +159,7 @@ export function gatewayCode(
     case 'RateLimit': return isQuotaExceededError(message) ? QUOTA_EXCEEDED_CODE : 'RATE_LIMIT'
     case 'Timeout': return 'TIMEOUT'
     case 'Network':
-      if (reason.delivery !== 'rejected') return reason.transport === 'http' && reason.operation === 'request' ? 'NETWORK' : 'TRANSPORT'
+      if (reason.transport === 'websocket' && reason.delivery !== 'rejected') return 'TRANSPORT'
       break
     case 'PayloadTooLarge':
     case 'InvalidReasoning':
@@ -152,27 +209,44 @@ function retryDelay(headers: Readonly<Record<string, string>>, retryAfterMs?: nu
 export function gatewayFailure(options: GatewayDiagnostics, error: unknown): LlmError['failure'] {
   const raw = error instanceof Error ? error.message : String(error)
   let message = options.provider + '/' + options.model + ': ' + redact(raw, options)
-  if (error instanceof LlmError) return { ...error.failure, message }
+  if (error instanceof LlmError) {
+    const hint = largeContextServerHint(error.failure.status, error.failure.code, options)
+    return { ...error.failure, message: message + hint }
+  }
   if (!(error instanceof AIError)) return { code: untypedCode(raw), message }
 
   const { http, body } = error.reason
-  if (!http || http.status < 400) return { code: gatewayCode(error.reason), message }
-  const { status } = http
+  if (!http && error.reason._tag === 'Network' && error.reason.transport === 'http' && error.reason.operation === 'request') {
+    const network = gatewayNetworkDiagnostic(error)
+    if (network?.connect) {
+      const { code, timeoutMs } = network
+      const detail = code.includes('TIMEOUT') || code === 'ETIMEDOUT' ? 'Connection timed out' : 'Connection failed'
+      const duration = timeoutMs === undefined ? '' : ' (timeout: ' + timeoutMs + 'ms)'
+      const hint = connectionHint(code, Boolean(options.proxyURL?.trim()))
+      message = `${options.provider}/${options.model}: ${code}: ${detail}${duration}. ${hint}`
+    }
+  }
   const bytes = Buffer.from((body ?? '').slice(0, MAX_BODY_BYTES + 1))
   const truncated = bytes.length > MAX_BODY_BYTES
   const text = bytes.subarray(0, MAX_BODY_BYTES).toString('utf8').replace(/\uFFFD$/, '')
+  const delay = http ? retryDelay(http.headers, error.retryAfterMs) : error.retryAfterMs
+  const retryAfter = delay !== undefined && Number.isSafeInteger(delay) && delay > 0 ? { providerRetryAfterMs: delay } : {}
+  if (!http || http.status < 400) {
+    return { code: gatewayCode(error.reason, 0, text || undefined, options), message, ...retryAfter }
+  }
+  const { status } = http
   const code = gatewayCode(error.reason, status, text, options)
   const presence = text ? 'nonempty' : body === undefined ? 'unavailable' : 'empty'
   message += ` [HTTP ${status}; response body: ${presence}${truncated ? ', truncated' : ''}${body === undefined ? ', incomplete read' : ''}]`
   if (status === 413) {
     message += ' [Request body too large. Reduce attachment sizes or compact the conversation (/compact) before retrying.]'
-  } else if (status === 400 || status === 422) {
+  } else if ((status === 400 || status === 422) && code !== 'CONTENT_REFUSED') {
     const { maxTokens, contextWindow } = options
     const allowance = typeof maxTokens === 'number' ? `max_tokens=${maxTokens}` : 'output allowance unavailable'
     const window = typeof contextWindow === 'number' ? `; context window=${contextWindow}` : ''
     message += ` [${allowance}${window}. For context capacity failures, compact the conversation (/compact), then retry.]`
+  } else if (status >= 500) {
+    message += largeContextServerHint(status, code, options)
   }
-  const delay = retryDelay(http.headers, error.retryAfterMs)
-  return { code, message, status,
-    ...(delay !== undefined && Number.isSafeInteger(delay) && delay > 0 && { providerRetryAfterMs: delay }) }
+  return { code, message, status, ...retryAfter }
 }

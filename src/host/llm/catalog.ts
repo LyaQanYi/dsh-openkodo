@@ -12,7 +12,8 @@ import {
 import { createHash } from 'node:crypto'
 import { cachePath, writeCacheFile } from '../cache-file.ts'
 import { diagnosticURL } from '../redaction.ts'
-import { fetchJsonResponse, transportFailure, waitWithSignal, type ProxyTransport } from '../transport.ts'
+import { requireHostOwner } from '../rpc-auth.ts'
+import { fetchJsonResponse, ProxyTransport, transportFailure, waitWithSignal } from '../transport.ts'
 import { assertBaseURL } from '../config.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -66,7 +67,7 @@ export class OpenKodoCatalog {
 
   constructor(
     baseURL: string,
-    private readonly refreshMs: number,
+    private refreshMs: number,
     private readonly apiKey: string | undefined,
     private readonly transport: ProxyTransport | undefined,
     private readonly options: OpenKodoCatalogOptions = {},
@@ -77,6 +78,20 @@ export class OpenKodoCatalog {
   }
 
   peek(): CatalogSnapshot | undefined { return this.served }
+
+  /** Update the cache TTL without discarding the served snapshot or any in-flight refresh. */
+  setRefreshMinutes(minutes: number): void {
+    const nextMs = minutes * 60_000
+    if (this.refreshMs === nextMs) return
+    this.refreshMs = nextMs
+    if (this.served !== undefined) this.refreshAtMs = this.nextRefreshAtMs(this.served.fetchedAtMs)
+  }
+
+  private nextRefreshAtMs(fetchedAtMs: number): number {
+    return fetchedAtMs + (this.failures === 0
+      ? this.refreshMs
+      : Math.min(this.refreshMs, 5000 * 2 ** (this.failures - 1), 60_000))
+  }
 
   async snapshot(force = false, signal?: AbortSignal): Promise<CatalogSnapshot> {
     if (signal?.aborted) throw catalogAborted(signal)
@@ -130,7 +145,7 @@ export class OpenKodoCatalog {
       }
       const snapshot = this.build(readPublicDirectory(this.publicBody), true, Date.now())
       this.served = snapshot
-      this.refreshAtMs = snapshot.fetchedAtMs + this.refreshMs
+      this.refreshAtMs = this.nextRefreshAtMs(snapshot.fetchedAtMs)
       return snapshot
     }
 
@@ -140,7 +155,7 @@ export class OpenKodoCatalog {
       const snapshot = this.build(directory, true, Date.now())
       this.served = snapshot
       this.failures = 0
-      this.refreshAtMs = snapshot.fetchedAtMs + this.refreshMs
+      this.refreshAtMs = this.nextRefreshAtMs(snapshot.fetchedAtMs)
       if (snapshot.unavailable.size) this.options.onOmitted?.([...snapshot.unavailable.keys()])
       this.options.onRefresh?.()
       return snapshot
@@ -152,7 +167,7 @@ export class OpenKodoCatalog {
       this.failures = Math.min(this.failures + 1, 5)
       this.options.onFallback?.({ url: diagnosticURL(this.modelsURL), error: failure, kept: snapshot.models.size })
       this.served = snapshot
-      this.refreshAtMs = snapshot.fetchedAtMs + Math.min(this.refreshMs, 5000 * 2 ** (this.failures - 1), 60_000)
+      this.refreshAtMs = this.nextRefreshAtMs(snapshot.fetchedAtMs)
       return snapshot
     }
   }
@@ -210,7 +225,7 @@ export class GoCatalogManager {
 
   forConfig(config: OpenKodoConfig, apiKey?: string): OpenKodoCatalog {
     const baseURL = assertBaseURL(config.baseURL)
-    const key = JSON.stringify([baseURL, config.refreshMinutes, assertProxyURL(config.proxyURL), keyFingerprint(apiKey)])
+    const key = JSON.stringify([baseURL, assertProxyURL(config.proxyURL), keyFingerprint(apiKey)])
     let catalog = this.current.get(key)
     if (!catalog) {
       // Keep the bounded cache small; catalogs are cheap to recreate.
@@ -222,6 +237,8 @@ export class GoCatalogManager {
         onRefresh: () => this.options.onRefresh?.(),
       })
       this.current.set(key, catalog)
+    } else {
+      catalog.setRefreshMinutes(config.refreshMinutes)
     }
     return catalog
   }
@@ -271,6 +288,7 @@ export class GoModelsService extends TypertRemoteService {
   }) { super(ctx, 'openKodoModels') }
 
   async read(): Promise<GoModelCatalog> {
+    requireHostOwner(this.ctx, 'OpenKodo model catalog access requires the host owner', { allowInProcess: true })
     try {
       const catalogs = this.options.catalogs
         ? await this.options.catalogs()
@@ -296,11 +314,19 @@ export class GoModelsService extends TypertRemoteService {
   }
 
   async probe(input: ConnectionProbeInput = {}): Promise<ProbeEndpointResult> {
+    requireHostOwner(this.ctx, 'OpenKodo gateway probing requires the host owner', { allowInProcess: true })
     const live = this.options.config?.()
     let proxy: string
     try { proxy = assertProxyURL(input.proxyURL !== undefined ? input.proxyURL.trim() : (live?.proxyURL ?? '')) }
     catch (error) { return { ok: false, latencyMs: 0, error: (error instanceof Error ? error.message : String(error)).slice(0, 1024) } }
     const baseURL = input.baseURL?.trim() || live?.baseURL || DEFAULT_BASE_URL
-    return probeGatewayEndpoint(baseURL, this.options.transport?.forProxy(proxy), await this.options.resolveApiKey?.())
+    const apiKey = await this.options.resolveApiKey?.()
+    if (!proxy) return probeGatewayEndpoint(baseURL, undefined, apiKey)
+    const probeTransport = new ProxyTransport()
+    try {
+      return await probeGatewayEndpoint(baseURL, probeTransport.forProxy(proxy), apiKey)
+    } finally {
+      probeTransport.dispose()
+    }
   }
 }

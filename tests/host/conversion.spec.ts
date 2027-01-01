@@ -5,6 +5,7 @@ import {
   type ImageAttachmentRef,
 } from '@deepseek-ai/dsh-attachment'
 import {
+  BlockAssembler,
   createAssistantMessage,
   createMessage,
   createSystemMessage,
@@ -14,6 +15,7 @@ import {
   ToolCallId,
   type ContentBlock,
 } from '@deepseek-ai/dsh-llm'
+import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
 import { AIError, Message, type StreamEvent, type Usage } from '@opencode/ai'
 import { mapUsage, toContext, toStreamChunks } from '../../src/host/llm/conversion.ts'
 import type { ImageRequestContext } from '../../src/host/llm/images.ts'
@@ -96,6 +98,105 @@ describe('OpenKodo stream outcomes', () => {
       { index: 2, block: { type: 'tool-call', arguments: '{"x":1}' } },
     ])
     expect(result.at(-1)).toMatchObject({ reason: { kind: 'tool-calls' } })
+  })
+
+  it('does not count a tool call present only in the finish summary after streamed reasoning', async () => {
+    const result = await chunks(
+      { type: 'reasoning-start', id: 'r' },
+      { type: 'reasoning-end', id: 'r', text: 'plan' },
+      { type: 'finish', reason: 'tool-calls', message: Message.assistant([
+        { type: 'tool-call', id: 'a', name: 'probe', input: {} },
+      ]) },
+    )
+    expect(result.at(-1)).toMatchObject({ reason: { kind: 'error', failure: { code: 'EMPTY_RESPONSE' } } })
+  })
+
+  it('rejects tool-calls with no blocks', async () => {
+    expect((await chunks({ type: 'finish', reason: 'tool-calls', message: Message.assistant([]) })).at(-1))
+      .toMatchObject({ reason: { kind: 'error', failure: { code: 'EMPTY_RESPONSE' } } })
+  })
+
+  it('maps stream finish reason content-filter to CONTENT_REFUSED', async () => {
+    expect(await chunks({ type: 'finish', reason: 'content-filter', usage: { totalTokens: 0 }, message: Message.assistant([]) }))
+      .toEqual([{ type: 'finish', reason: { kind: 'error', failure: { code: 'CONTENT_REFUSED', message: expect.any(String) } }, replayState: expect.any(Object) }])
+  })
+
+  it('fails with INVALID_TOOL_ARGUMENTS on tool-input-error without emitting tool-call block-end or replayState', async () => {
+    const result = await chunks(
+      { type: 'reasoning-start', id: 'r1' },
+      { type: 'reasoning-delta', id: 'r1', text: 'plan' },
+      { type: 'reasoning-end', id: 'r1' },
+      { type: 'tool-input-start', id: 'c1', name: 'bash' },
+      { type: 'tool-input-delta', id: 'c1', text: '{"cmd": "ls' },
+      { type: 'tool-input-error', id: 'c1', name: 'bash', raw: '{"cmd": "ls' },
+      {
+        type: 'finish',
+        reason: 'tool-calls',
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        message: Message.assistant([{ type: 'reasoning', text: 'plan' }]),
+      },
+    )
+    expect(result.some(c => c.type === 'block-end' && c.block.type === 'tool-call')).toBe(false)
+    expect(result).toContainEqual({ type: 'usage', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } })
+    const finish = result.at(-1)
+    expect(finish).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS', message: expect.stringContaining('bash') } },
+    })
+    expect(finish).not.toHaveProperty('replayState')
+    const assembler = new BlockAssembler()
+    for (const chunk of result) assembler.push(chunk)
+    expect(assembler.finish).toMatchObject({ kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
+    expect(assembler.replayState).toBeUndefined()
+  })
+
+  it('strips explicit undefined and non-JSON values from finish replayState', async () => {
+    class CustomMeta {
+      kept = 'ok'
+      dropped = undefined
+    }
+    const circular: Record<string, unknown> = { ok: true }
+    circular.self = circular
+    const result = await chunks(
+      { type: 'reasoning-start', id: '0' },
+      { type: 'reasoning-delta', id: '0', text: 'plan' },
+      { type: 'reasoning-end', id: '0' },
+      { type: 'tool-call', id: 'call-1', name: 'lookup', input: { q: 'a' } },
+      { type: 'text-start', id: '2' },
+      { type: 'text-delta', id: '2', text: 'done' },
+      { type: 'text-end', id: '2' },
+      {
+        type: 'finish',
+        reason: 'tool-calls',
+        message: Message.assistant([
+          { type: 'reasoning', text: 'plan', native: { google: { interactionSignature: 'sig-1', omitted: undefined } } },
+          { type: 'tool-call', id: 'call-1', name: 'lookup', input: { q: 'a' }, native: { google: { interactionSignature: undefined } } },
+          {
+            type: 'text',
+            text: 'done',
+            native: {
+              anthropic: { blockType: 'web_search_tool_result', result: {}, nullable: null },
+              custom: { negZero: -0, badNum: Number.NaN, list: [1, undefined, -0], meta: new CustomMeta(), circular },
+            },
+          },
+        ]),
+      },
+    )
+    const accumulator = new AssistantStreamAccumulator()
+    result.forEach((chunk, index) => accumulator.push({ time: index + 1, chunk }))
+    const finish = result.at(-1)
+    expect(finish?.type).toBe('finish')
+    const blocks = (finish as Extract<typeof finish, { type: 'finish' }>).replayState?.blocks as Record<string, unknown>[]
+    expect(blocks).toHaveLength(3)
+    expect(blocks[0]).toEqual({ type: 'reasoning', native: { google: { interactionSignature: 'sig-1' } } })
+    expect(blocks[1]).toEqual({ type: 'tool-call' })
+    expect(blocks[2]).toEqual({
+      type: 'text',
+      native: {
+        anthropic: { blockType: 'web_search_tool_result', result: {}, nullable: null },
+        custom: { negZero: 0, badNum: null, list: [1, null, 0], meta: { kept: 'ok' }, circular: { ok: true } },
+      },
+    })
   })
 })
 

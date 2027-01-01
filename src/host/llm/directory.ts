@@ -15,6 +15,7 @@ export interface DirectoryModel {
   contextWindow: number
   maxTokens: number
   input: ('text' | 'image')[]
+  imageMediaTypes?: readonly string[]
   price?: GoModelPrice
   efforts: readonly string[]
   pricingMultipliers?: readonly PriceMultiplier[]
@@ -47,6 +48,21 @@ function positiveInteger(value: unknown): number | undefined {
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0))] : []
+}
+
+function readImageMediaTypes(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const normalized = value
+    .filter((item): item is string => typeof item === 'string')
+    .map(item => item.trim().toLowerCase().split(';')[0]!.trim())
+    .filter(item => item.length > 0)
+  if (normalized.includes('image') || normalized.includes('image/*')) return undefined
+  const mediaTypes = [...new Set(
+    normalized
+      .filter(item => item.startsWith('image/'))
+      .map(item => item === 'image/jpg' ? 'image/jpeg' : item),
+  )]
+  return mediaTypes.length > 0 ? mediaTypes : undefined
 }
 
 function microsToRate(value: unknown): number | undefined {
@@ -151,6 +167,7 @@ export function readModelDirectory(body: unknown, publicBody?: unknown): ModelDi
       const arch = record(data.architecture)
       const declaredInput = normalizeInputModalities(arch.input_modalities)
       const fallbackInput = normalizeInputModalities(record(meta?.architecture).input_modalities)
+      const imageMediaTypes = readImageMediaTypes(arch.input_modalities) ?? readImageMediaTypes(record(meta?.architecture).input_modalities)
       const declaredCaps = stringList(meta?.capabilities)
       let input = (declaredInput ?? fallbackInput ?? ['text']).filter((value): value is 'text' | 'image' => value === 'text' || value === 'image')
       if (!input.includes('text')) input = ['text', ...input]
@@ -167,6 +184,7 @@ export function readModelDirectory(body: unknown, publicBody?: unknown): ModelDi
       const provider = typeof meta?.provider === 'string' ? meta.provider : undefined
       const model: DirectoryModel = {
         id, name, contextWindow, maxTokens, input, efforts, api: 'chat-completions',
+        ...(imageMediaTypes === undefined ? {} : { imageMediaTypes }),
         ...(price === undefined ? {} : { price }),
         ...(multipliers === undefined ? {} : { pricingMultipliers: multipliers }),
         ...(provider === undefined ? {} : { provider }),
@@ -197,11 +215,13 @@ export function readPublicDirectory(body: unknown): ModelDirectory {
     if (contextWindow === undefined || maxTokens === undefined) continue
     const input = (normalizeInputModalities(record(row.architecture).input_modalities) ?? ['text'])
       .filter((value): value is 'text' | 'image' => value === 'text' || value === 'image')
+    const imageMediaTypes = readImageMediaTypes(record(row.architecture).input_modalities)
     const efforts = stringList(row.reasoning_efforts)
     const { price, multipliers } = readPrice(row)
     const name = typeof row.name === 'string' && row.name ? row.name : id
     const provider = typeof row.provider === 'string' ? row.provider : undefined
     models.set(id, { id, name, contextWindow, maxTokens, input, efforts,
+      ...(imageMediaTypes === undefined ? {} : { imageMediaTypes }),
       ...(price === undefined ? {} : { price }), ...(multipliers === undefined ? {} : { pricingMultipliers: multipliers }),
       ...(provider === undefined ? {} : { provider }) })
     details.set(id, { id, name, contextWindow, maxTokens, inputModalities: input,

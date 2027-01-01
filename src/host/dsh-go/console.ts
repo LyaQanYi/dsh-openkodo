@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { GoAccountManager } from '../accounts/index.ts'
@@ -584,21 +585,24 @@ export function installDshGoConsole(ctx: Context, options: PanelOptions): void {
         return {
           pending: { label: locale === 'zh' ? '正在更新 Key…' : 'Updating key…', timeoutMs: 20_000 },
           result: async () => {
-            if (!account || typeof key !== 'string' || key.trim().length === 0 || key.length > 400) {
-              return publishAccountNotice(scope, t.accountKeyReplaceFailed, 'red')
+            const failed = () => {
+              const { patch } = publishAccountNotice(scope, t.accountKeyReplaceFailed, 'red')
+              return { patch: { ...patch, form: { key: '' } } }
             }
+            const parsed = typeof key === 'string' ? normalizeApiKey(key) : { ok: false as const }
+            if (!account || !parsed.ok || typeof key !== 'string' || key.length > 400) return failed()
             const previous = quotas.get(account.apiKeyEnv)
-            const status = await options.accountManager.execute({ kind: 'replace-key', ref: account.apiKeyEnv, key: key.trim() })
+            const status = await options.accountManager.execute({ kind: 'replace-key', ref: account.apiKeyEnv, key: parsed.value })
             if (status === 'applied') {
               // A credential event may already have started the replacement read.
               if (previous === quotas.get(account.apiKeyEnv)) {
                 quotas.invalidate(ref => ref === account.apiKeyEnv)
                 refreshInterested()
               }
-              publishAccountNotice(scope, t.accountKeyReplaced, 'green')
-              return { toast: t.accountKeyReplaced }
+              const { patch } = publishAccountNotice(scope, t.accountKeyReplaced, 'green')
+              return { patch: { ...patch, form: { key: '' } }, toast: t.accountKeyReplaced }
             }
-            return publishAccountNotice(scope, t.accountKeyReplaceFailed, 'red')
+            return failed()
           },
         }
       },

@@ -1,6 +1,6 @@
 import { gatewayFailure, type GatewayDiagnostics } from './errors.ts'
 import { hasPositiveUsage } from './failover.ts'
-import { GeminiSegments, contentKey, contentChars, record, type Segment } from './replay.ts'
+import { GeminiSegments, contentKey, contentChars, record, sanitizeReplayNative, type Segment } from './replay.ts'
 import {
   LlmError,
   type Message as HistoryMessage,
@@ -44,6 +44,17 @@ function parseArguments(raw: string): Record<string, unknown> {
 
 type ReplayPart = { segments?: Segment[]; type: string; native?: Extract<AssistantMessage['content'][number], { type: 'text' }>['native']; encrypted?: string }
 
+function replayNative(api: Api, native: ReplayPart['native']): ReplayPart['native'] {
+  if (!native || (api !== 'compatible-responses' && api !== 'responses')) return native
+  const metadata = native['openai-compatible'] ?? native.openai
+  if (!metadata) return native
+  return {
+    ...native,
+    openai: native.openai ?? metadata,
+    'openai-compatible': native['openai-compatible'] ?? metadata,
+  }
+}
+
 function replayBlocks(message: HistoryMessage, api: Api, options: GenerateOptions, warn?: (reason: string) => void): ReplayPart[] {
   const source = message.source
   if (source.kind !== 'model' || source.replayState === undefined) return []
@@ -78,12 +89,16 @@ function replayState(message: AssistantMessage, api: Api, model: string, provide
         contextChars: inputChars + contentChars(output),
       } : {}),
     },
-    blocks: message.content.map((part, index) => ({
-      type: part.type,
-      ...(segments.forBlock(index, part.type) && { segments: segments.forBlock(index, part.type) }),
-      ...('native' in part && part.native && { native: part.native }),
-      ...(part.type === 'reasoning' && part.encrypted !== undefined && { encrypted: part.encrypted }),
-    })),
+    blocks: message.content.map((part, index) => {
+      const partSegments = segments.forBlock(index, part.type)
+      const native = 'native' in part ? sanitizeReplayNative(part.native) : undefined
+      return {
+        type: part.type,
+        ...(partSegments && { segments: partSegments }),
+        ...(native && { native }),
+        ...(part.type === 'reasoning' && part.encrypted !== undefined && { encrypted: part.encrypted }),
+      }
+    }),
   }
 }
 
@@ -176,7 +191,8 @@ export async function toContext(options: GenerateOptions, api: Api, images?: Ima
       const metadata = replayBlocks(message, api, options, warn)
       const parts: AssistantMessage['content'][number][] = []
       message.content.forEach((block, index) => {
-        const { native, encrypted, segments } = metadata[index] ?? {}
+        const { native: rawNative, encrypted, segments } = metadata[index] ?? {}
+        const native = replayNative(api, rawNative)
         if (api === 'generate-content' && segments && (block.type === 'text' || block.type === 'reasoning')
           && segments.reduce((n, part) => n + part.length, 0) === block.text.length) {
           let start = 0
@@ -231,19 +247,24 @@ const MIN_ANSWER_ALLOWANCE = 1_024
 
 type Finish = Extract<StreamEvent, { type: 'finish' }>
 
-function mapStopReason(event: Finish, model: string, contextWindow?: number, reservedMaxTokens?: number): FinishReason {
+const VISIBLE_CHAR = /[^\s\p{Default_Ignorable_Code_Point}]/u
+
+function mapStopReason(
+  event: Finish, output: readonly ContentBlock[], model: string, contextWindow?: number, reservedMaxTokens?: number,
+): FinishReason {
   switch (event.reason) {
     case 'stop':
-      if (!event.message?.content.length) {
-        return {
-          kind: 'error',
-          failure: {
-            message: `model "${model}" returned a completed response with no content`,
-            code: EMPTY_RESPONSE_CODE,
-          },
-        }
+    case 'tool-calls':
+      // DSH only receives streamed blocks. The SDK finish summary cannot supply missing output.
+      if (output.some(block => block.type === 'tool-call')) return { kind: 'tool-calls' }
+      if (output.some(block => block.type === 'text' && VISIBLE_CHAR.test(block.text))) return { kind: 'stop' }
+      return {
+        kind: 'error',
+        failure: {
+          message: `model "${model}" stopped without an answer or tool call`,
+          code: EMPTY_RESPONSE_CODE,
+        },
       }
-      return { kind: 'stop' }
     case 'length':
       if (!event.message?.content.length) {
         const raiseOutputLimit = reservedMaxTokens !== undefined
@@ -262,7 +283,14 @@ function mapStopReason(event: Finish, model: string, contextWindow?: number, res
         }
       }
       return { kind: 'max-tokens' }
-    case 'tool-calls': return { kind: 'tool-calls' }
+    case 'content-filter':
+      return {
+        kind: 'error',
+        failure: {
+          code: 'CONTENT_REFUSED',
+          message: `model "${model}" refused to complete the request due to content filtering`,
+        },
+      }
     default: return { kind: 'error', failure: { code: 'AI_ERROR', message: 'OpenKodo stream ended with ' + event.reason } }
   }
 }
@@ -283,6 +311,7 @@ export async function* toStreamChunks(
     return part
   }
   let next = 0
+  let invalidToolName: string | undefined
   try {
     for await (const event of events) {
       switch (event.type) {
@@ -322,25 +351,43 @@ export async function* toStreamChunks(
           yield { type: 'tool-call-delta', index: part.index, id: brandString<ToolCallId>(event.id), argumentsDelta: event.text }
           break
         }
-        case 'tool-call':
-        case 'tool-input-error': {
+        case 'tool-call': {
           const part = active.get('tool-call' + event.id)
           active.delete('tool-call' + event.id)
           const index = part?.index ?? next++
           const id = brandString<ToolCallId>(event.id)
-          const args = event.type === 'tool-call' ? JSON.stringify(event.input) : event.raw
+          const args = JSON.stringify(event.input) ?? '{}'
           if (!part) yield { type: 'block-start', index, blockType: 'tool-call' }
           if (!part?.text) yield { type: 'tool-call-delta', index, id, name: event.name, argumentsDelta: args }
           const block = output[index] = { type: 'tool-call', id, name: event.name, arguments: args }
           yield { type: 'block-end', index, block }
           break
         }
+        case 'tool-input-error': {
+          active.delete('tool-call' + event.id)
+          invalidToolName ??= event.name
+          break
+        }
         case 'finish': {
-          const reason = mapStopReason(event, model, contextWindow, reservedMaxTokens)
+          const reason: FinishReason = invalidToolName !== undefined
+            ? {
+                kind: 'error',
+                failure: {
+                  code: 'INVALID_TOOL_ARGUMENTS',
+                  message: `model "${model}" emitted invalid JSON arguments for tool "${invalidToolName}"`,
+                },
+              }
+            : mapStopReason(event, output, model, contextWindow, reservedMaxTokens)
           if (reason.kind === 'error') reason.failure = gatewayFailure(diagnostics, LlmError.fromFailure(reason.failure))
           const usage = event.usage && mapUsage(event.usage)
           if (usage && (reason.kind !== 'error' || hasPositiveUsage(usage))) yield { type: 'usage', usage }
-          yield { type: 'finish', reason, replayState: event.message && replayState(event.message, api, model, provider, segments, inputChars, output, usage) }
+          yield {
+            type: 'finish',
+            reason,
+            ...(invalidToolName === undefined && event.message && {
+              replayState: replayState(event.message, api, model, provider, segments, inputChars, output, usage),
+            }),
+          }
           return
         }
       }

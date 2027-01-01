@@ -51,12 +51,15 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
   validateGoConfig(current())
 
   const resolveApiKey = (cfg: OpenKodoConfig) => resolveGoApiKey(ctx, cfg)
+  // Cordis 4.3.1 renamed plugin() to use(). Older hosts expose only plugin().
+  // Check membership first: older injected contexts throw on unknown property reads.
+  const use = ('use' in ctx ? ctx.use as Context['plugin'] : ctx.plugin).bind(ctx)
   registerGoRemotes(ctx)
   const affinity = new SessionAffinity()
   ctx.effect(() => () => affinity.flush())
   const accountManager = new GoAccountManager(current, ctx.logger, new GoAccountHealth(), id => adapter.closeSession(id), affinity)
   ctx.on('api-session/removed', sessionId => { accountManager.removeSession(String(sessionId)); adapter.closeSession(String(sessionId)) })
-  ctx.plugin(GoAccountsService, { manager: accountManager })
+  use(GoAccountsService, { manager: accountManager })
   ctx.inject(['settings', 'credentials'], ready => {
     ready.effect(() => accountManager.connect(ready.settings, ready.credentials))
     ready.on('settings/document-updated', ns => { if (ns === PROFILE_ENTRY_ID) accountManager.settingsChanged() })
@@ -73,7 +76,7 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
     },
     accountRefs: () => accountsOf(current()).map(account => account.apiKeyEnv),
   }
-  ctx.plugin(GoUsageService, {
+  use(GoUsageService, {
     ...accountServiceOptions,
     activeRef: () => previewRefOf(current()),
     onUsage: (ref, key, gateway, usage) => {
@@ -124,7 +127,7 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
     if (String(event.type) === 'compaction/end') adapter.clearImageLimits(session.id)
   })
   const refreshPickers = installRouteSync(ctx, { current, adapter, accountManager, catalogs })
-  ctx.plugin(GoModelsService, {
+  use(GoModelsService, {
     catalog: () => catalogs.forConfig(current()),
     withKey: key => catalogs.forConfig(current(), key),
     resolveApiKey: () => resolveApiKey(current()),
@@ -156,7 +159,7 @@ export function apply(ctx: Context, raw?: OpenKodoConfig | LiveConfig): void {
       ...(entry.pricingMultipliers === undefined ? {} : { multipliers: entry.pricingMultipliers }),
     }
   }
-  ctx.plugin(GoSessionUsageService, {
+  use(GoSessionUsageService, {
     sessions: () => ctx.get('sessions'),
     priceOf,
   })

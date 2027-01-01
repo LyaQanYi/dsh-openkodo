@@ -1,14 +1,16 @@
 # 开发与维护
 
-本项目是 `Duskriver/dsh-opencode-go@3b8f120`（0.7.4）的 OpenKodo 衍生版本，包名 `dsh-openkodo`，版本从 0.1.0 开始。上游 git remote 可用于挑选界面/依赖修复，但不要把 OpenCode Go 的传输或计费逻辑合并回来。
+本项目是 `Duskriver/dsh-opencode-go@3b8f120`（0.7.4）的 OpenKodo 衍生版本，包名 `dsh-openkodo`，版本从 0.1.0 开始。已挑选同步上游至 v0.7.16 的通用修复（DSH 兼容、LLM 流与错误处理、账号/用量安全、模型与配置校验等）；上游 git remote 可用于继续挑选界面/依赖修复，但不要把 OpenCode Go 的 Console、套餐/计费、WebSocket 专属传输或历史分析逻辑合并回来。
 
 ## 环境与验证
 
-开发依赖锁定 DSH `0.4.0-rc.1`、Cordis `4.3.0`；当前桌面运行时为 `0.4.0-rc.1`。需要 Node.js `^24.22.3 || >=26.13.1`。
+开发依赖锁定 DSH `0.4.0-rc.1`、Cordis `4.3.0`；当前桌面运行时为 `0.4.1-alpha.1`（Cordis `4.3.1-alpha.1`）。需要 Node.js `^24.22.3 || >=26.13.1`。
 
-插件同时支持 DSH 0.3.x 与 0.4.x，`engines.dsh` 因此写成 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`，peerDependencies 沿用同一范围，Cordis 与 Schemastery 分别写成 `~4.2.1 || ~4.2.2-alpha.3 || ~4.3.0`、`~3.20.1 || ~3.20.2-alpha.3 || ~3.21.0`。
+插件同时支持 DSH 0.3.x 与 0.4.x，`engines.dsh` 因此写成 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`。宿主检查 `engines.dsh` 时包含预发布版；npm 的 peer 范围则需要显式覆盖同一主、次、补丁版本的预发布版，因此 DSH 的 peer 在此基础上追加 `~0.4.1-alpha.1`，Cordis 与 Schemastery 分别写成 `~4.2.1 || ~4.2.2-alpha.3 || ~4.3.0 || ~4.3.1-alpha.1`、`~3.20.1 || ~3.20.2-alpha.3 || ~3.21.0 || ~3.21.1-alpha.1`。
 
 客户端关联服务键必须使用**点号**形式（`remote.credentials`、`remote.openKodoModels` 等）。DSH 0.3 的 Cordis 4.2.1 只解析点号；DSH 0.4 的 Cordis 4.2.2 / 4.3 通过 `normalizeServiceName` 把点号规范化为冒号，所以点号在两条线都有效，而冒号只在 0.4 有效。宿主侧的提供服务名不受客户端影响。
+
+宿主注册 Cordis 插件时优先使用 `ctx.use()`（Cordis 4.3.1 起），旧宿主回退到 `ctx.plugin()`，以同时兼容 DSH 0.3、0.4.0 与 0.4.1 预发布版。
 
 ```sh
 npm ci --strict-peer-deps

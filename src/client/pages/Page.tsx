@@ -26,7 +26,7 @@ export function GoPage(props: PageShellProps): ReactNode {
 function Loaded({ seats }: { seats: PageShellProps & SectionProps }): ReactNode {
   const state = seats.useOpenKodo(snapshot => snapshot)
   const tab = usePageTab()
-  const tokens = useGoThemeTokens(state.appliedAppearanceTheme)
+  const tokens = useGoThemeTokens()
   const scroller = useRef<HTMLDivElement | null>(null)
   const tabsRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -48,7 +48,6 @@ function Loaded({ seats }: { seats: PageShellProps & SectionProps }): ReactNode 
             <span className={css.brandBadge} aria-hidden="true"><GoRowIcon size={22} /></span>
             <div className={css.headMain}>
               <h1 className={css.title}>{seats.t('pageTitle')}</h1>
-              <p className={css.sub}>{seats.t('pageSubtitle')}</p>
             </div>
           </div>
           <div className={css.headActions}>

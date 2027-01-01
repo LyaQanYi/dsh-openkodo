@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent, SessionLogOffset, SessionStore } from '@deepseek-ai/dsh-session'
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { requireHostOwner } from './rpc-auth.ts'
 import {
   PROVIDER_ID,
   parseSessionUsageReport,
@@ -69,6 +70,41 @@ interface SessionCache {
 
 const MAX_BY_MODEL = 64
 const MAX_BY_TURN = 100
+const MAX_USAGE_INT = 8_640_000_000_000_000
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
+
+function isValidUsageText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= max && !CONTROL_CHARS_RE.test(value)
+}
+
+function sanitizeText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  if (!cleaned) return undefined
+  return cleaned.length > max ? cleaned.slice(0, max) : cleaned
+}
+
+function normalizeModelName(value: unknown): string | undefined {
+  if (isValidUsageText(value, 512)) return value
+  return sanitizeText(value, 512)
+}
+
+function normalizeEventTime(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_USAGE_INT) {
+    return Math.trunc(value)
+  }
+  return Math.trunc(Date.now())
+}
+
+function isValidUsageInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_USAGE_INT
+}
+
+function clampUsageInt(value: number): number {
+  if (Number.isNaN(value) || value <= 0) return 0
+  if (!Number.isFinite(value) || value >= MAX_USAGE_INT) return MAX_USAGE_INT
+  return Math.round(value)
+}
 
 function emptyTotals(): MutableTotals {
   return {
@@ -92,21 +128,27 @@ function usageOf(usage: unknown): {
 } | undefined {
   if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return undefined
   const row = usage as Record<string, unknown>
-  const count = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
-  if (![row.inputTokens, row.outputTokens, row.cacheReadTokens ?? 0, row.cacheWriteTokens ?? 0]
-    .every(value => typeof value === 'number' && count(value) === value)) return undefined
-  const inputTokens = count(row.inputTokens)
-  const outputTokens = count(row.outputTokens)
-  const cacheReadTokens = count(row.cacheReadTokens)
-  const cacheWriteTokens = count(row.cacheWriteTokens)
-  const reasoningTokens = count(row.reasoningTokens)
+  const cacheReadRaw = row.cacheReadTokens ?? 0
+  const cacheWriteRaw = row.cacheWriteTokens ?? 0
+  if (!isValidUsageInt(row.inputTokens) || !isValidUsageInt(row.outputTokens)
+    || !isValidUsageInt(cacheReadRaw) || !isValidUsageInt(cacheWriteRaw)) return undefined
+  if (row.reasoningTokens !== undefined && row.reasoningTokens !== null && !isValidUsageInt(row.reasoningTokens)) {
+    return undefined
+  }
+  const inputTokens = row.inputTokens
+  const outputTokens = row.outputTokens
+  const cacheReadTokens = cacheReadRaw
+  const cacheWriteTokens = cacheWriteRaw
+  const reasoningTokens = isValidUsageInt(row.reasoningTokens) ? row.reasoningTokens : 0
+  const tokens = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens
+  if (!Number.isSafeInteger(tokens) || tokens > MAX_USAGE_INT) return undefined
   return {
     inputTokens,
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
     reasoningTokens,
-    tokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+    tokens,
   }
 }
 
@@ -124,7 +166,7 @@ function eventIdentity(event: SessionUsageEvent): {
   if (!source || typeof source !== 'object') return undefined
   const modelSource = source as Record<string, unknown>
   if (modelSource.kind !== 'model' || modelSource.provider !== PROVIDER_ID) return undefined
-  const model = typeof modelSource.model === 'string' ? modelSource.model : ''
+  const model = normalizeModelName(modelSource.model)
   if (!model) return undefined
   const turn = typeof data.turn === 'number' && Number.isSafeInteger(data.turn) && data.turn >= 0 ? data.turn : 0
   return { provider: PROVIDER_ID, model, turn, usage: usageOf(data.usage) }
@@ -134,23 +176,23 @@ function applyEvent(cache: SessionCache, event: SessionUsageEvent): void {
   const identity = eventIdentity(event)
   if (!identity) return
   const usage = identity.usage
-  const time = Number.isFinite(event.time) ? event.time : Date.now()
+  const time = normalizeEventTime(event.time)
   cache.startedAt ??= time
-  cache.totals.requests++
+  cache.totals.requests = clampUsageInt(cache.totals.requests + 1)
   const turn = cache.turns.get(identity.turn) ?? { turn: identity.turn, requests: 0, tokens: 0 }
   if (!cache.turns.has(identity.turn)) {
     cache.turns.set(identity.turn, turn)
     cache.turnCount++
   }
-  turn.requests++
+  turn.requests = clampUsageInt(turn.requests + 1)
   if (usage) {
-    cache.totals.inputTokens += usage.inputTokens
-    cache.totals.outputTokens += usage.outputTokens
-    cache.totals.cacheReadTokens += usage.cacheReadTokens
-    cache.totals.cacheWriteTokens += usage.cacheWriteTokens
-    cache.totals.reasoningTokens += usage.reasoningTokens
-    cache.totals.tokens += usage.tokens
-    turn.tokens += usage.tokens
+    cache.totals.inputTokens = clampUsageInt(cache.totals.inputTokens + usage.inputTokens)
+    cache.totals.outputTokens = clampUsageInt(cache.totals.outputTokens + usage.outputTokens)
+    cache.totals.cacheReadTokens = clampUsageInt(cache.totals.cacheReadTokens + usage.cacheReadTokens)
+    cache.totals.cacheWriteTokens = clampUsageInt(cache.totals.cacheWriteTokens + usage.cacheWriteTokens)
+    cache.totals.reasoningTokens = clampUsageInt(cache.totals.reasoningTokens + usage.reasoningTokens)
+    cache.totals.tokens = clampUsageInt(cache.totals.tokens + usage.tokens)
+    turn.tokens = clampUsageInt(turn.tokens + usage.tokens)
   }
   const key = identity.provider + '\u0000' + identity.model
   let model = cache.models.get(key)
@@ -158,14 +200,14 @@ function applyEvent(cache: SessionCache, event: SessionUsageEvent): void {
     model = { provider: identity.provider, model: identity.model, ...emptyTotals(), calls: [] }
     cache.models.set(key, model)
   }
-  model.requests++
+  model.requests = clampUsageInt(model.requests + 1)
   if (!usage) return
-  model.inputTokens += usage.inputTokens
-  model.outputTokens += usage.outputTokens
-  model.cacheReadTokens += usage.cacheReadTokens
-  model.cacheWriteTokens += usage.cacheWriteTokens
-  model.reasoningTokens += usage.reasoningTokens
-  model.tokens += usage.tokens
+  model.inputTokens = clampUsageInt(model.inputTokens + usage.inputTokens)
+  model.outputTokens = clampUsageInt(model.outputTokens + usage.outputTokens)
+  model.cacheReadTokens = clampUsageInt(model.cacheReadTokens + usage.cacheReadTokens)
+  model.cacheWriteTokens = clampUsageInt(model.cacheWriteTokens + usage.cacheWriteTokens)
+  model.reasoningTokens = clampUsageInt(model.reasoningTokens + usage.reasoningTokens)
+  model.tokens = clampUsageInt(model.tokens + usage.tokens)
   model.calls.push({ time, usage })
 }
 
@@ -345,6 +387,7 @@ export class GoSessionUsageService extends TypertRemoteService {
   }
 
   async read(sessionId: string): Promise<SessionUsageReport> {
+    requireHostOwner(this.ctx, 'OpenKodo usage updates require the host owner', { allowInProcess: true })
     if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 512) {
       throw new RemoteError('gateway/bad-request', 'Invalid OpenKodo session id', {})
     }

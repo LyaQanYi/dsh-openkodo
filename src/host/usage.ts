@@ -1,25 +1,23 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { TypertRemoteService, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { randomUUID } from 'node:crypto'
 import { type GoAccountSwitch, type GoUsage } from '../shared/contracts.ts'
-import { parseOpenKodoUsagePayload } from '../shared/usage.ts'
 import {
-  accountKey, accountNetwork, accountTransport, sameNetwork, temporaryStatus,
-  type AccountConnection, type AccountNetwork,
+  AccountIdentityRegistry, accountNetwork, accountTransport, InvalidAccountProxy, sameNetwork, temporaryStatus,
+  type AccountConnection, type AccountIdentity, type AccountNetwork,
 } from './account-access.ts'
+import { parseOpenKodoUsagePayload } from '../shared/usage.ts'
 import { diagnosticURL } from './redaction.ts'
+import { requireHostOwner } from './rpc-auth.ts'
 import { fetchJsonResponse, transportFailure, type ProxyTransport, readUsageError } from './transport.ts'
 
 const USAGE_MAX_BYTES = 1024 * 1024
-
-interface Identity extends AccountNetwork { key: string; source: string }
 
 interface UsageOptions extends AccountConnection {
   resolveApiKey: (ref?: string) => Promise<string | undefined>
   activeRef?: () => string
   accountRefs?: () => readonly string[]
-  onUsage?: (ref: string, key: string, serviceRoot: string, usage: GoUsage) => void
+  onUsage?: (ref: string, key: string, baseURL: string, usage: GoUsage) => void
   lastSwitch?: () => GoAccountSwitch | undefined
 }
 
@@ -34,17 +32,61 @@ export function serviceRootOf(baseURL: string): string {
 }
 
 export class GoUsageService extends TypertRemoteService {
-  private readonly identities = new Map<string, Identity>()
   private readonly pending = new Map<string, Promise<GoUsage>>()
-  private readonly recent = new Map<string, { at: number; usage: GoUsage }>()
+  private readonly identities: AccountIdentityRegistry
   private readonly transport: ProxyTransport
 
   constructor(ctx: Context, private readonly options: UsageOptions) {
     super(ctx, 'openKodoUsage')
     this.transport = accountTransport(ctx, options.transport)
+    this.identities = new AccountIdentityRegistry(ctx, {
+      accountRefs: options.accountRefs,
+      network: () => this.network(),
+      resolveApiKey: ref => options.resolveApiKey(ref),
+      cancelled: source => this.cancelled(source),
+      missingCredential: (missing, cause) => new RemoteError('openkodo/usage-unavailable', missing
+        ? 'OpenKodo API key is not configured' : 'Could not resolve the OpenKodo API key', {
+        retryable: !missing, retainPrevious: false, ...(missing ? { missingCredential: true } : {}),
+      }, { cause }),
+      verifyAfterResolve: (ref, network) => {
+        let currentNetwork: AccountNetwork | undefined
+        try { currentNetwork = this.network() } catch {}
+        if (!sameNetwork(currentNetwork, network) || (ref && options.accountRefs && !options.accountRefs().includes(ref))) {
+          throw new RemoteError('openkodo/usage-unavailable', 'The OpenKodo account or connection changed', {
+            retryable: true, retainPrevious: false,
+          })
+        }
+      },
+      forgetDefaultOnCredentialUpdate: () => !options.activeRef,
+      onForget: identity => { this.pending.delete(identity.source) },
+      onDispose: () => { this.pending.clear() },
+    })
+  }
+
+  private cancelled(source?: string): RemoteError {
+    return new RemoteError('openkodo/usage-unavailable',
+      'The OpenKodo usage request was superseded by an account, credential or connection change; retry it', {
+      retryable: true, retainPrevious: false, ...(source ? { source } : {}),
+    })
+  }
+
+  private network(): AccountNetwork {
+    try {
+      return accountNetwork(this.options)
+    } catch (error: unknown) {
+      const message = error instanceof InvalidAccountProxy
+        ? error.message
+        : error instanceof Error && error.message.startsWith('llm-openkodo: baseURL')
+          ? error.message
+          : 'The OpenKodo gateway address is invalid'
+      throw new RemoteError('openkodo/usage-unavailable', message, {
+        retryable: false, retainPrevious: false,
+      }, { cause: error })
+    }
   }
 
   async read(): Promise<GoUsage> {
+    requireHostOwner(this.ctx, 'OpenKodo usage access requires the host owner', { allowInProcess: true })
     try {
       const usage = await this.readRef(this.options.activeRef?.())
       const lastSwitch = this.options.lastSwitch?.()
@@ -60,6 +102,7 @@ export class GoUsageService extends TypertRemoteService {
   }
 
   async readAccount(ref: string): Promise<GoUsage> {
+    requireHostOwner(this.ctx, 'OpenKodo usage access requires the host owner', { allowInProcess: true })
     if (!this.options.accountRefs?.().includes(ref)) {
       throw new RemoteError('gateway/bad-request', 'Unknown OpenKodo account', {})
     }
@@ -67,61 +110,43 @@ export class GoUsageService extends TypertRemoteService {
   }
 
   private async readRef(ref?: string): Promise<GoUsage> {
-    const identityKey = ref ?? ''
-    const refs = this.options.accountRefs?.()
-    if (refs) for (const saved of this.identities.keys()) {
-      if (saved && !refs.includes(saved)) { this.identities.delete(saved); this.recent.delete(saved) }
-    }
-    const network = accountNetwork(this.options)
-    const credential = await accountKey(() => this.options.resolveApiKey(ref))
-    if ('missing' in credential) {
-      this.identities.delete(identityKey)
-      const { missing, cause } = credential
-      throw new RemoteError('openkodo/usage-unavailable', missing
-        ? 'OpenKodo API key is not configured' : 'Could not resolve the OpenKodo API key', {
-        retryable: !missing, retainPrevious: false, ...(missing ? { missingCredential: true } : {}),
-      }, { cause })
-    }
-    if (!sameNetwork(network, accountNetwork(this.options)) || (ref && this.options.accountRefs && !this.options.accountRefs().includes(ref))) {
-      this.identities.delete(identityKey); this.recent.delete(identityKey)
-      throw new RemoteError('openkodo/usage-unavailable', 'The OpenKodo account or connection changed', {
-        retryable: true, retainPrevious: false,
-      })
-    }
-    const { key } = credential
-    let identity = this.identities.get(identityKey)
-    if (identity?.key !== key || !sameNetwork(identity, network)) {
-      identity = { ...network, key, source: randomUUID() }
-      this.identities.set(identityKey, identity)
-      this.recent.delete(identityKey)
-    }
+    const identity = await this.identities.resolve(ref)
     const { source } = identity
     const shared = this.pending.get(source)
-    if (shared) return shared
+    if (shared) {
+      const usage = await shared
+      if (this.identities.disposed || identity.controller.signal.aborted) throw this.cancelled(source)
+      return usage
+    }
     const pending = this.fetchUsage(identity)
+    void pending.catch(() => {})
     this.pending.set(source, pending)
     try {
       const usage = await pending
-      const now = Date.now()
-      this.recent.set(identityKey, { at: now, usage })
-      if (ref && this.identities.get(identityKey) === identity) this.options.onUsage?.(ref, key, network.baseURL, usage)
+      if (this.identities.disposed || identity.controller.signal.aborted) throw this.cancelled(source)
+      if (ref && this.identities.isCurrent(identity)) this.options.onUsage?.(ref, identity.key, identity.baseURL, usage)
       return usage
-    } finally { this.pending.delete(source) }
+    } finally {
+      if (this.pending.get(source) === pending) this.pending.delete(source)
+    }
   }
 
-  private async fetchUsage({ baseURL, key, source, proxyURL }: Identity): Promise<GoUsage> {
-    const endpointURL = serviceRootOf(baseURL) + '/api/plugin/usage'
-    const endpoint = diagnosticURL(endpointURL)
-    const signal = AbortSignal.timeout(10_000)
+  private async fetchUsage({ baseURL, key, source, proxyURL, controller }: AccountIdentity): Promise<GoUsage> {
+    const endpoint = diagnosticURL(serviceRootOf(baseURL) + '/api/plugin/usage')
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
     let result: Awaited<ReturnType<typeof fetchJsonResponse>>
     try {
-      result = await fetchJsonResponse(endpointURL, {
+      result = await fetchJsonResponse(serviceRootOf(baseURL) + '/api/plugin/usage', {
         headers: { ...attributionHeaders(), Authorization: `Bearer ${key}`, Accept: 'application/json' },
         signal,
         redirect: 'error',
       }, USAGE_MAX_BYTES, 'identity', this.transport.forProxy(proxyURL),
       response => readUsageError(response, { apiKey: key, baseURL, proxyURL, signal }))
     } catch (error: unknown) {
+      if (controller.signal.aborted) {
+        const reason = controller.signal.reason
+        throw reason instanceof RemoteError ? reason : this.cancelled(source)
+      }
       const invalid = error instanceof SyntaxError || error instanceof RangeError
       const detail = error instanceof SyntaxError ? 'invalid JSON response'
         : error instanceof RangeError ? `response exceeds the ${USAGE_MAX_BYTES} byte limit`
@@ -129,6 +154,10 @@ export class GoUsageService extends TypertRemoteService {
       throw new RemoteError('openkodo/usage-unavailable', `Could not read ${endpoint}: ${detail}`, {
         retryable: true, retainPrevious: !invalid, source,
       }, { cause: error })
+    }
+    if (controller.signal.aborted) {
+      const reason = controller.signal.reason
+      throw reason instanceof RemoteError ? reason : this.cancelled(source)
     }
     const { response, body } = result
     if (!response.ok) {
@@ -141,8 +170,11 @@ export class GoUsageService extends TypertRemoteService {
     }
     try {
       const usage = parseOpenKodoUsagePayload(body)
+      delete usage.lastSwitch
+      if (this.identities.disposed || controller.signal.aborted) throw this.cancelled(source)
       return { ...usage, source }
     } catch (error: unknown) {
+      if (error instanceof RemoteError) throw error
       throw new RemoteError('openkodo/usage-unavailable', 'Invalid OpenKodo usage response', {
         retryable: true, retainPrevious: false, source,
       }, { cause: error })

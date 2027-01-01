@@ -31,7 +31,7 @@ interface SessionSelection extends GoSessionRoute {
 }
 
 function accountIdentity(config: OpenKodoConfig): string {
-  return JSON.stringify([config.enabled, config.accounts, config.baseURL, config.proxyURL, config.transport])
+  return JSON.stringify([config.enabled, config.apiKeyEnv, config.accounts, config.baseURL, config.proxyURL, config.transport])
 }
 
 export class GoAccountManager {
@@ -68,6 +68,17 @@ export class GoAccountManager {
 
   settingsChanged(): void { this.settingsGeneration++; this.capture() }
 
+  private evictSession(id: string): void {
+    this.health.load.removeSession(id)
+    this.affinity?.forget(id)
+    this.sessions.delete(id)
+  }
+
+  private usableBinding(config: OpenKodoConfig, selection: SessionSelection): boolean {
+    const account = enabledAccounts(config).find(entry => entry.apiKeyEnv === selection.ref)
+    return account?.id === selection.accountId && this.health.canRoute(config, selection.ref)
+  }
+
   capture(): number {
     const config = this.config()
     const signature = JSON.stringify([accountIdentity(config), this.credentialGeneration, this.settingsGeneration])
@@ -87,11 +98,9 @@ export class GoAccountManager {
       }
       this.lastGateway = gateway
       this.lastEnabled = new Map(enabled.map(account => [account.apiKeyEnv, { id: account.id, apiKeyEnv: account.apiKeyEnv }]))
-      for (const [id, selection] of this.sessions) {
-        if (refs.get(selection.ref) !== selection.accountId) {
-          this.health.load.removeSession(id)
-          this.affinity?.forget(id)
-          this.sessions.delete(id)
+      for (const [id, selection] of [...this.sessions]) {
+        if (refs.get(selection.ref) !== selection.accountId || !this.health.canRoute(config, selection.ref)) {
+          this.evictSession(id)
           continue
         }
         delete selection.notice
@@ -118,12 +127,20 @@ export class GoAccountManager {
   bindPoolSession(sessionId: string, config = this.config()): GoSessionRoute {
     this.capture()
     const bound = this.sessions.get(sessionId)
-    if (bound) return { ref: bound.ref, revision: bound.revision }
+    let evicted = false
+    if (bound) {
+      if (this.usableBinding(config, bound)) return { ref: bound.ref, revision: bound.revision }
+      this.evictSession(sessionId)
+      evicted = true
+    }
     const gateway = accountGateway(config)
     const candidates = this.health.candidates(config, gateway)
     const saved = this.affinity?.restore(sessionId, gateway, config.accounts)
     const ref = saved && candidates.includes(saved) ? saved : candidates[0]
-    if (!ref) return { revision: 0 }
+    if (!ref) {
+      if (evicted) this.publishSession(sessionId, config)
+      return { revision: 0 }
+    }
     const route = { ref, revision: ++this.sessionRevision }
     const accountId = config.accounts.find(a => a.apiKeyEnv === ref)!.id
     this.sessions.set(sessionId, { ...route, accountId, seq: -1 })
@@ -134,7 +151,7 @@ export class GoAccountManager {
   auxiliarySession(sessionId: string, config = this.config()): GoSessionRoute {
     this.capture()
     const bound = this.sessions.get(sessionId)
-    if (bound) return { ref: bound.ref, revision: bound.revision }
+    if (bound && this.usableBinding(config, bound)) return { ref: bound.ref, revision: bound.revision }
     const saved = this.affinity?.restore(sessionId, accountGateway(config), config.accounts)
     return saved && this.health.canRoute(config, saved) ? { ref: saved, revision: 0 } : { revision: 0 }
   }
@@ -175,9 +192,14 @@ export class GoAccountManager {
   }
 
   private sessionState(sessionId: string, config: OpenKodoConfig): GoSessionAccount & { revision: number } {
-    const selected = this.sessions.get(sessionId)
+    const entry = this.sessions.get(sessionId)
+    const selected = entry && this.usableBinding(config, entry) ? entry : undefined
     const saved = !selected && this.affinity?.restore(sessionId, accountGateway(config), config.accounts)
-    const ref = selected?.ref ?? (saved && this.health.canRoute(config, saved) ? saved : previewRefOf(config))
+    const preview = previewRefOf(config)
+    const fallback = this.health.canRoute(config, preview)
+      ? preview
+      : enabledAccounts(config).find(account => this.health.canRoute(config, account.apiKeyEnv))?.apiKeyEnv ?? preview
+    const ref = selected?.ref ?? (saved && this.health.canRoute(config, saved) ? saved : fallback)
     return {
       ref,
       revision: selected?.revision ?? 0,
@@ -192,6 +214,7 @@ export class GoAccountManager {
       throw new RemoteError('gateway/bad-request', 'Unknown OpenKodo account', {})
     }
     this.capture()
+    this.health.load.removeSession(sessionId)
     this.onSessionSwitch?.(sessionId)
     this.affinity?.save(sessionId, accountGateway(config), account)
     this.sessions.set(sessionId, { ref, accountId: account.id, revision: ++this.sessionRevision, seq: -1 })
