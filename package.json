@@ -1,6 +1,6 @@
 {
   "name": "dsh-openkodo",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "OpenKodo model provider and plan-quota settings UI for DeepSeek Harness",
   "icon": "assets/icon.png",
   "type": "module",
